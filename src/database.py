@@ -99,8 +99,40 @@ class GeneRiskDatabase:
                     limitations TEXT,
                     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
                 );
+
+                CREATE TABLE IF NOT EXISTS analysis_history (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    patient_id INTEGER,
+                    variant_id TEXT,
+                    ml_prediction TEXT,
+                    family_assessment TEXT,
+                    inheritance_calculation TEXT,
+                    evidence_interpretation TEXT,
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    FOREIGN KEY (patient_id) REFERENCES patients(id) ON DELETE SET NULL
+                );
                 """
             )
+            self._run_migrations(conn)
+
+    def _run_migrations(self, conn: sqlite3.Connection) -> None:
+        """Safely add Phase 3 columns to existing tables if missing."""
+        patient_cols = {row["name"] for row in conn.execute("PRAGMA table_info(patients)").fetchall()}
+        for col, col_type in (
+            ("medical_history", "TEXT"),
+            ("known_conditions", "TEXT"),
+            ("previous_genetic_tests", "TEXT"),
+        ):
+            if col not in patient_cols:
+                conn.execute(f"ALTER TABLE patients ADD COLUMN {col} {col_type}")
+
+        fh_cols = {row["name"] for row in conn.execute("PRAGMA table_info(family_history)").fetchall()}
+        for col, col_type in (
+            ("carrier_status", "TEXT DEFAULT 'Unknown'"),
+            ("known_genotype", "TEXT"),
+        ):
+            if col not in fh_cols:
+                conn.execute(f"ALTER TABLE family_history ADD COLUMN {col} {col_type}")
 
     # --- Patients CRUD ---
     def create_patient(
@@ -111,14 +143,30 @@ class GeneRiskDatabase:
         sex: Optional[str] = None,
         ancestry_group: Optional[str] = None,
         notes: Optional[str] = None,
+        medical_history: Optional[str] = None,
+        known_conditions: Optional[str] = None,
+        previous_genetic_tests: Optional[str] = None,
     ) -> int:
         with self._connect() as conn:
             cur = conn.execute(
                 """
-                INSERT INTO patients (patient_code, display_name, age, sex, ancestry_group, is_synthetic, notes)
-                VALUES (?, ?, ?, ?, ?, 1, ?)
+                INSERT INTO patients (
+                    patient_code, display_name, age, sex, ancestry_group,
+                    is_synthetic, notes, medical_history, known_conditions, previous_genetic_tests
+                )
+                VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?, ?)
                 """,
-                (patient_code, display_name, age, sex, ancestry_group, notes),
+                (
+                    patient_code,
+                    display_name,
+                    age,
+                    sex,
+                    ancestry_group,
+                    notes,
+                    medical_history,
+                    known_conditions,
+                    previous_genetic_tests,
+                ),
             )
             return int(cur.lastrowid)
 
@@ -133,7 +181,16 @@ class GeneRiskDatabase:
             return [dict(r) for r in rows]
 
     def update_patient(self, patient_id: int, **fields: Any) -> bool:
-        allowed = {"display_name", "age", "sex", "ancestry_group", "notes"}
+        allowed = {
+            "display_name",
+            "age",
+            "sex",
+            "ancestry_group",
+            "notes",
+            "medical_history",
+            "known_conditions",
+            "previous_genetic_tests",
+        }
         updates = {k: v for k, v in fields.items() if k in allowed}
         if not updates:
             return False
@@ -160,14 +217,28 @@ class GeneRiskDatabase:
         affected_status: str = "Affected",
         age_at_onset: Optional[int] = None,
         notes: Optional[str] = None,
+        carrier_status: str = "Unknown",
+        known_genotype: Optional[str] = None,
     ) -> int:
         with self._connect() as conn:
             cur = conn.execute(
                 """
-                INSERT INTO family_history (patient_id, relative_type, condition_name, affected_status, age_at_onset, notes)
-                VALUES (?, ?, ?, ?, ?, ?)
+                INSERT INTO family_history (
+                    patient_id, relative_type, condition_name, affected_status,
+                    age_at_onset, notes, carrier_status, known_genotype
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                 """,
-                (patient_id, relative_type, condition_name, affected_status, age_at_onset, notes),
+                (
+                    patient_id,
+                    relative_type,
+                    condition_name,
+                    affected_status,
+                    age_at_onset,
+                    notes,
+                    carrier_status,
+                    known_genotype,
+                ),
             )
             return int(cur.lastrowid)
 
@@ -301,5 +372,47 @@ class GeneRiskDatabase:
             else:
                 rows = conn.execute(
                     "SELECT * FROM ml_predictions ORDER BY created_at DESC, id DESC"
+                ).fetchall()
+            return [dict(r) for r in rows]
+
+    # --- Analysis History CRUD (Phase 3) ---
+    def log_analysis_history(
+        self,
+        patient_id: Optional[int],
+        variant_id: Optional[str],
+        ml_prediction: Optional[str],
+        family_assessment: Optional[str],
+        inheritance_calculation: Optional[str],
+        evidence_interpretation: Optional[str],
+    ) -> int:
+        with self._connect() as conn:
+            cur = conn.execute(
+                """
+                INSERT INTO analysis_history (
+                    patient_id, variant_id, ml_prediction, family_assessment,
+                    inheritance_calculation, evidence_interpretation
+                ) VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    patient_id,
+                    variant_id,
+                    ml_prediction,
+                    family_assessment,
+                    inheritance_calculation,
+                    evidence_interpretation,
+                ),
+            )
+            return int(cur.lastrowid)
+
+    def list_analysis_history(self, patient_id: Optional[int] = None) -> List[Dict[str, Any]]:
+        with self._connect() as conn:
+            if patient_id is not None:
+                rows = conn.execute(
+                    "SELECT * FROM analysis_history WHERE patient_id = ? ORDER BY created_at DESC, id DESC",
+                    (patient_id,),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    "SELECT * FROM analysis_history ORDER BY created_at DESC, id DESC"
                 ).fetchall()
             return [dict(r) for r in rows]

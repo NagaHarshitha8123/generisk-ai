@@ -20,6 +20,14 @@ from src.explainability import (
     get_global_feature_importance,
     plot_feature_importance,
 )
+from src.pages_phase3 import (
+    render_analysis_history,
+    render_dashboard,
+    render_family_history,
+    render_inheritance_calculator,
+    render_patient_profile,
+    render_risk_interpretation,
+)
 import pandas as pd
 import json
 import plotly.graph_objects as go
@@ -207,6 +215,39 @@ def get_api_client():
     return GeneticDataAPIClient()
 
 client = get_api_client()
+
+# Sidebar - Navigation
+nav_page = st.sidebar.radio(
+    "Navigation",
+    [
+        "Genetic Explorer & ML Analysis",
+        "Dashboard",
+        "Patient Profile",
+        "Family History",
+        "Inheritance Calculator",
+        "Genetic Risk Interpretation",
+        "Analysis History",
+    ],
+)
+
+if nav_page == "Dashboard":
+    render_dashboard(db)
+    st.stop()
+elif nav_page == "Patient Profile":
+    render_patient_profile(db)
+    st.stop()
+elif nav_page == "Family History":
+    render_family_history(db)
+    st.stop()
+elif nav_page == "Inheritance Calculator":
+    render_inheritance_calculator()
+    st.stop()
+elif nav_page == "Genetic Risk Interpretation":
+    render_risk_interpretation(db)
+    st.stop()
+elif nav_page == "Analysis History":
+    render_analysis_history(db)
+    st.stop()
 
 # Header
 st.title("Genetic Data Explorer")
@@ -679,6 +720,8 @@ if search_button and variant_id:
 
                 features = extract_features_from_combined(data)
                 ml_res = ml_classifier.predict_variant(features)
+                st.session_state["last_variant_data"] = data
+                st.session_state["last_ml_result"] = ml_res
 
                 gene_disp = (
                     (data.get("favor") or {}).get("gene")

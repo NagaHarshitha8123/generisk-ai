@@ -1,0 +1,29 @@
+{
+  "model_version": "1.0.0",
+  "selected_model": "LogisticRegression",
+  "trained_at_utc": "2026-12-06T10:22:55.785297+00:00",
+  "random_state": 42,
+  "features": [
+    "cadd_phred",
+    "polyphen2_hdiv",
+    "polyphen2_hvar",
+    "sift_score",
+    "allele_frequency",
+    "consequence"
+  ],
+  "numeric_features": [
+    "cadd_phred",
+    "polyphen2_hdiv",
+    "polyphen2_hvar",
+    "sift_score",
+    "allele_frequency"
+  ],
+  "categorical_features": [
+    "consequence"
+  ],
+  "target_classes": {
+    "0": "Benign / Likely Benign",
+    "1": "Pathogenic / Likely Pathogenic"
+  },
+  "limitations": "Trained on ClinVar-labelled variants using pre-computed in-silico scores. Model-estimated class probability reflects variant pathogenicity classification, NOT the probability that an individual will develop a disease."
+}

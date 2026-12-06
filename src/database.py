@@ -89,6 +89,16 @@ class GeneRiskDatabase:
                     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                     FOREIGN KEY (patient_id) REFERENCES patients(id) ON DELETE CASCADE
                 );
+
+                CREATE TABLE IF NOT EXISTS ml_predictions (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    variant_id TEXT NOT NULL,
+                    model_version TEXT NOT NULL,
+                    predicted_classification TEXT NOT NULL,
+                    estimated_probability REAL,
+                    limitations TEXT,
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                );
                 """
             )
 
@@ -258,4 +268,38 @@ class GeneRiskDatabase:
                 ).fetchall()
             else:
                 rows = conn.execute("SELECT * FROM reports ORDER BY created_at DESC, id DESC").fetchall()
+            return [dict(r) for r in rows]
+
+    # --- ML Predictions CRUD (Phase 2) ---
+    def log_ml_prediction(
+        self,
+        variant_id: str,
+        model_version: str,
+        predicted_classification: str,
+        estimated_probability: Optional[float],
+        limitations: str,
+    ) -> int:
+        with self._connect() as conn:
+            cur = conn.execute(
+                """
+                INSERT INTO ml_predictions (
+                    variant_id, model_version, predicted_classification,
+                    estimated_probability, limitations
+                ) VALUES (?, ?, ?, ?, ?)
+                """,
+                (variant_id, model_version, predicted_classification, estimated_probability, limitations),
+            )
+            return int(cur.lastrowid)
+
+    def list_ml_predictions(self, variant_id: Optional[str] = None) -> List[Dict[str, Any]]:
+        with self._connect() as conn:
+            if variant_id is not None:
+                rows = conn.execute(
+                    "SELECT * FROM ml_predictions WHERE variant_id = ? ORDER BY created_at DESC, id DESC",
+                    (variant_id,),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    "SELECT * FROM ml_predictions ORDER BY created_at DESC, id DESC"
+                ).fetchall()
             return [dict(r) for r in rows]

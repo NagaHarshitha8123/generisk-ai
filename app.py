@@ -14,6 +14,12 @@ from src.visualizations import (
     create_pathogenicity_chart,
     create_variant_impact_chart,
 )
+from src.ml_classifier import VariantMLClassifier, extract_features_from_combined
+from src.explainability import (
+    explain_individual_prediction,
+    get_global_feature_importance,
+    plot_feature_importance,
+)
 import pandas as pd
 import json
 import plotly.graph_objects as go
@@ -315,252 +321,8 @@ with status_col3:
 
 st.divider()
 
-# Visualization functions
-def create_pathogenicity_chart(fv):
-    """Create enhanced pathogenicity scores chart with thresholds"""
-    scores_data = []
+# Visualization functions are imported from src.visualizations
 
-    # CADD PHRED (>20 deleterious, >30 highly deleterious)
-    if fv['cadd_phred']:
-        interpretation = 'Benign' if fv['cadd_phred'] < 20 else ('Deleterious' if fv['cadd_phred'] < 30 else 'Highly Deleterious')
-        color = '#98c379' if fv['cadd_phred'] < 20 else ('#e5c07b' if fv['cadd_phred'] < 30 else '#e06c75')
-        scores_data.append({
-            'name': 'CADD PHRED',
-            'score': fv['cadd_phred'],
-            'normalized': min(fv['cadd_phred'] / 40, 1),  # Normalize to 0-1
-            'interpretation': interpretation,
-            'color': color,
-            'threshold': 20
-        })
-
-    # PolyPhen2 (>0.85 probably damaging, 0.15-0.85 possibly damaging)
-    if fv['polyphen2_hdiv_score'] is not None:
-        interpretation = 'Benign' if fv['polyphen2_hdiv_score'] < 0.15 else ('Possibly Damaging' if fv['polyphen2_hdiv_score'] < 0.85 else 'Probably Damaging')
-        color = '#98c379' if fv['polyphen2_hdiv_score'] < 0.15 else ('#e5c07b' if fv['polyphen2_hdiv_score'] < 0.85 else '#e06c75')
-        scores_data.append({
-            'name': 'PolyPhen2',
-            'score': fv['polyphen2_hdiv_score'],
-            'normalized': fv['polyphen2_hdiv_score'],
-            'interpretation': interpretation,
-            'color': color,
-            'threshold': 0.85
-        })
-
-    # SIFT (<0.05 deleterious, NOTE: SIFT is reverse - lower is worse)
-    if fv['sift_score']:
-        interpretation = 'Deleterious' if fv['sift_score'] < 0.05 else 'Tolerated'
-        color = '#e06c75' if fv['sift_score'] < 0.05 else '#98c379'
-        scores_data.append({
-            'name': 'SIFT',
-            'score': fv['sift_score'],
-            'normalized': 1 - fv['sift_score'],  # Invert for visualization (higher = worse)
-            'interpretation': interpretation,
-            'color': color,
-            'threshold': 0.95  # Inverted threshold line
-        })
-
-    if scores_data:
-        fig = go.Figure()
-
-        # Add bars
-        for item in scores_data:
-            fig.add_trace(go.Bar(
-                name=item['name'],
-                x=[item['name']],
-                y=[item['normalized']],
-                marker_color=item['color'],
-                text=f"{item['score']:.3f}<br>{item['interpretation']}",
-                textposition='outside',
-                hovertemplate=f"<b>{item['name']}</b><br>Score: {item['score']:.3f}<br>{item['interpretation']}<extra></extra>"
-            ))
-
-        # Add threshold line
-        fig.add_hline(y=0.5, line_dash="dash", line_color="#5c6370",
-                      annotation_text="Threshold", annotation_position="right")
-
-        fig.update_layout(
-            title="Pathogenicity Prediction (Color: Green=Benign, Yellow=Uncertain, Red=Deleterious)",
-            xaxis_title="Prediction Algorithm",
-            yaxis_title="Normalized Pathogenicity Score",
-            yaxis=dict(range=[0, 1.2]),
-            showlegend=False,
-            plot_bgcolor='rgba(250,250,250,0.5)',
-            paper_bgcolor='rgba(0,0,0,0)',
-            font=dict(color='#2c3e50'),
-            height=450
-        )
-
-        return fig
-    return None
-
-def create_allele_frequency_chart(fv):
-    """Create allele frequency visualization with rarity classification"""
-    if fv['bravo_af']:
-        af_percent = fv['bravo_af'] * 100
-
-        # Classify variant by rarity (ACMG guidelines)
-        if af_percent >= 5:
-            category = "Common"
-            color = '#98c379'
-            description = "Present in ≥5% of population"
-        elif af_percent >= 0.5:
-            category = "Low Frequency"
-            color = '#61afef'
-            description = "Present in 0.5-5% of population"
-        elif af_percent >= 0.05:
-            category = "Rare"
-            color = '#e5c07b'
-            description = "Present in 0.05-0.5% of population"
-        else:
-            category = "Very Rare"
-            color = '#e06c75'
-            description = "Present in <0.05% of population"
-
-        # Create horizontal bar showing AF position on spectrum
-        fig = go.Figure()
-
-        # Background spectrum
-        fig.add_trace(go.Bar(
-            x=[100],
-            y=['Allele Frequency'],
-            orientation='h',
-            marker=dict(color='#e8e8e8'),
-            showlegend=False,
-            hoverinfo='skip'
-        ))
-
-        # Actual frequency bar
-        fig.add_trace(go.Bar(
-            x=[af_percent],
-            y=['Allele Frequency'],
-            orientation='h',
-            marker=dict(color=color),
-            text=f'{af_percent:.4f}%<br>{category}',
-            textposition='outside',
-            showlegend=False,
-            hovertemplate=f'<b>Allele Frequency</b><br>{af_percent:.4f}%<br>{category}<br>{description}<extra></extra>'
-        ))
-
-        # Add threshold markers
-        thresholds = [
-            (0.05, 'Rare threshold'),
-            (0.5, 'Low freq threshold'),
-            (5, 'Common threshold')
-        ]
-
-        for threshold, label in thresholds:
-            fig.add_vline(x=threshold, line_dash="dot", line_color="#5c6370", line_width=1)
-
-        fig.update_layout(
-            title=f"Population Allele Frequency: {category}",
-            xaxis=dict(
-                title="Frequency (%)",
-                type='log',  # Log scale to better show rare variants
-                range=[-3, 2],  # 0.001% to 100%
-                gridcolor='#d0d0d0'
-            ),
-            yaxis=dict(showticklabels=False),
-            plot_bgcolor='rgba(250,250,250,0.5)',
-            paper_bgcolor='rgba(0,0,0,0)',
-            font=dict(color='#2c3e50'),
-            height=300,
-            barmode='overlay'
-        )
-
-        return fig
-    return None
-
-def create_variant_impact_chart(fv):
-    """Create variant functional impact summary"""
-    # Collect all prediction results
-    predictions = []
-
-    # CADD
-    if fv['cadd_phred']:
-        if fv['cadd_phred'] >= 30:
-            predictions.append(('CADD', 'Highly Deleterious', 2, '#e06c75'))
-        elif fv['cadd_phred'] >= 20:
-            predictions.append(('CADD', 'Deleterious', 1, '#e5c07b'))
-        else:
-            predictions.append(('CADD', 'Benign', 0, '#98c379'))
-
-    # PolyPhen2
-    if fv['polyphen2_hdiv_score'] is not None:
-        if fv['polyphen2_hdiv_score'] >= 0.85:
-            predictions.append(('PolyPhen2', 'Probably Damaging', 2, '#e06c75'))
-        elif fv['polyphen2_hdiv_score'] >= 0.15:
-            predictions.append(('PolyPhen2', 'Possibly Damaging', 1, '#e5c07b'))
-        else:
-            predictions.append(('PolyPhen2', 'Benign', 0, '#98c379'))
-
-    # SIFT
-    if fv['sift_score']:
-        if fv['sift_score'] < 0.05:
-            predictions.append(('SIFT', 'Deleterious', 2, '#e06c75'))
-        else:
-            predictions.append(('SIFT', 'Tolerated', 0, '#98c379'))
-
-    if predictions:
-        # Calculate consensus
-        impact_scores = [p[2] for p in predictions]
-        avg_impact = sum(impact_scores) / len(impact_scores)
-
-        if avg_impact >= 1.5:
-            consensus = "Likely Pathogenic"
-            consensus_color = '#e06c75'
-        elif avg_impact >= 0.7:
-            consensus = "Uncertain Significance"
-            consensus_color = '#e5c07b'
-        else:
-            consensus = "Likely Benign"
-            consensus_color = '#98c379'
-
-        # Create heatmap-style visualization
-        algorithms = [p[0] for p in predictions]
-        predictions_text = [p[1] for p in predictions]
-        impact_values = [p[2] for p in predictions]
-        colors = [p[3] for p in predictions]
-
-        fig = go.Figure()
-
-        # Add bars for each prediction
-        for i, (algo, pred, val, col) in enumerate(predictions):
-            fig.add_trace(go.Bar(
-                x=[algo],
-                y=[1],
-                name=algo,
-                marker_color=col,
-                text=pred,
-                textposition='inside',
-                textfont=dict(color='white', size=12),
-                hovertemplate=f'<b>{algo}</b><br>{pred}<extra></extra>',
-                showlegend=False
-            ))
-
-        fig.update_layout(
-            title=f"Multi-Algorithm Consensus: <b>{consensus}</b>",
-            title_font_color=consensus_color,
-            xaxis_title="Prediction Algorithm",
-            yaxis=dict(showticklabels=False, showgrid=False),
-            plot_bgcolor='rgba(250,250,250,0.5)',
-            paper_bgcolor='rgba(0,0,0,0)',
-            font=dict(color='#2c3e50'),
-            height=400,
-            barmode='group'
-        )
-
-        # Add consensus annotation
-        fig.add_annotation(
-            text=f"Agreement: {len([s for s in impact_scores if s >= 1])}/{len(impact_scores)} predict damaging",
-            xref="paper", yref="paper",
-            x=0.5, y=-0.15,
-            showarrow=False,
-            font=dict(size=11, color='#5c6370')
-        )
-
-        return fig
-
-    return None
 
 @st.cache_resource
 def get_database():
@@ -569,7 +331,13 @@ def get_database():
     return db
 
 
+@st.cache_resource
+def get_ml_classifier():
+    return VariantMLClassifier()
+
+
 db = get_database()
+ml_classifier = get_ml_classifier()
 
 # Cached API fetch function to avoid redundant requests
 @st.cache_data(ttl=3600)  # Cache for 1 hour
@@ -648,7 +416,7 @@ if search_button and variant_id:
                 assembly = data["ensembl"]["mappings"][0].get("assembly", "GRCh38")
             st.caption(f"**Variant ID:** `{actual_rsid}` | **Genome Assembly:** `{assembly or 'GRCh38 (Default)'}` | **Source:** {data_mode_label}")
             # Create tabs for organized display
-            tab1, tab2, tab3, tab4, tab5 = st.tabs(["Overview", "Visualizations", "Detailed Data", "Export", "Help"])
+            tab1, tab2, tab3, tab4, tab_ml, tab5 = st.tabs(["Overview", "Visualizations", "Detailed Data", "Export", "ML Analysis", "Help"])
             
             # Tab 1: Overview
             with tab1:
@@ -900,6 +668,83 @@ if search_button and variant_id:
                     )
 
             # Tab 5: Help
+            # Tab ML: Machine Learning & Explainable AI
+            with tab_ml:
+                st.markdown("### 🤖 ML Variant Pathogenicity Analysis (Educational Prototype)")
+                st.info(
+                    "**Disclaimer:** This ML model estimates *variant pathogenicity classification* "
+                    "(Pathogenic vs. Benign) from in-silico scores. It is **NOT** a clinical diagnosis "
+                    "and **NOT** the probability that a patient will develop a disease."
+                )
+
+                features = extract_features_from_combined(data)
+                ml_res = ml_classifier.predict_variant(features)
+
+                gene_disp = (
+                    (data.get("favor") or {}).get("gene")
+                    or (data.get("myvariant") or {}).get("gene")
+                    or data.get("gene_symbol")
+                    or "Unknown"
+                )
+                clinvar_sig = (data.get("myvariant") or {}).get("clinical_significance") or "Not reported"
+
+                st.write(f"**Variant:** `{actual_rsid}` | **Gene:** `{gene_disp}` | **Model:** `{ml_res['selected_model']}` (v{ml_res['model_version']})")
+
+                if ml_res["status"] == "insufficient_data":
+                    st.warning(
+                        "⚠️ **Insufficient Data:** Core computational features (CADD, PolyPhen2, SIFT) "
+                        "are unavailable for this variant. No ML prediction was forced."
+                    )
+                else:
+                    col_m1, col_m2, col_m3 = st.columns(3)
+                    with col_m1:
+                        st.metric("ML Predicted Class", ml_res["predicted_label"])
+                    with col_m2:
+                        st.metric("Model Pathogenic Prob.", f"{ml_res['pathogenic_probability']:.2%}")
+                    with col_m3:
+                        st.metric("ClinVar Significance", str(clinvar_sig))
+
+                    cv_lower = str(clinvar_sig).lower()
+                    if "pathogenic" in cv_lower or "benign" in cv_lower:
+                        cv_is_path = "pathogenic" in cv_lower and "benign" not in cv_lower
+                        agree = (ml_res["predicted_class"] == 1) == cv_is_path
+                        if agree:
+                            st.success("✓ ML prediction agrees with ClinVar annotation.")
+                        else:
+                            st.warning("⚠️ ML prediction disagrees with ClinVar annotation.")
+
+                    db.log_ml_prediction(
+                        variant_id=actual_rsid,
+                        model_version=ml_res["model_version"],
+                        predicted_classification=ml_res["predicted_label"],
+                        estimated_probability=ml_res["pathogenic_probability"],
+                        limitations=ml_res["limitations"],
+                    )
+
+                    st.markdown("#### Input Features & Missingness")
+                    st.json(features)
+                    if ml_res["missing_features"]:
+                        st.caption(f"Missing features imputed by pipeline: {', '.join(ml_res['missing_features'])}")
+
+                    st.markdown("#### Explainable AI (Statistical Contributions ≠ Biological Causation)")
+                    local_exp = explain_individual_prediction(ml_classifier.pipeline, features)
+                    if local_exp:
+                        st.plotly_chart(
+                            plot_feature_importance(local_exp, "Individual Variant Feature Contributions", "contribution"),
+                            use_container_width=True,
+                        )
+                    global_imp = get_global_feature_importance(ml_classifier.pipeline)
+                    if global_imp:
+                        st.plotly_chart(
+                            plot_feature_importance(global_imp, "Global Model Feature Importance (Top 10)", "importance"),
+                            use_container_width=True,
+                        )
+
+                with st.expander("Model Evaluation Metrics & Training Info"):
+                    st.json(ml_classifier.metrics.get("test_metrics", {}))
+                    st.caption(f"Training samples: {ml_classifier.metrics.get('train_samples')} | Test samples: {ml_classifier.metrics.get('test_samples')}")
+                    st.caption(ml_res["limitations"])
+
             with tab5:
                 st.markdown("### User Guide")
                 st.caption("Comprehensive documentation for variant analysis")

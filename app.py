@@ -7,6 +7,13 @@ import re
 sys.path.insert(0, os.path.dirname(__file__))
 
 from src.api_client import GeneticDataAPIClient
+from src.database import GeneRiskDatabase
+from src.offline_data import get_offline_variant, seed_synthetic_patients
+from src.visualizations import (
+    create_allele_frequency_chart,
+    create_pathogenicity_chart,
+    create_variant_impact_chart,
+)
 import pandas as pd
 import json
 import plotly.graph_objects as go
@@ -14,8 +21,8 @@ import plotly.express as px
 
 # Page configuration
 st.set_page_config(
-    page_title="Genetic Data Explorer",
-    page_icon="https://cdn-icons-png.flaticon.com/512/10004/10004916.png",
+    page_title="GeneRisk AI — Genetic Data Explorer",
+    page_icon="🧬",
     layout="wide",
     initial_sidebar_state="expanded"
 )
@@ -555,6 +562,15 @@ def create_variant_impact_chart(fv):
 
     return None
 
+@st.cache_resource
+def get_database():
+    db = GeneRiskDatabase()
+    seed_synthetic_patients(db)
+    return db
+
+
+db = get_database()
+
 # Cached API fetch function to avoid redundant requests
 @st.cache_data(ttl=3600)  # Cache for 1 hour
 def fetch_variant_data_cached(variant_id: str):
@@ -593,7 +609,18 @@ if search_button and variant_id:
         # Use Real API with caching
         with st.spinner(f"Fetching data for {actual_rsid}..."):
             data = fetch_variant_data_cached(actual_rsid)
+        data_mode_label = "Live Public APIs (FAVOR / MyVariant.info / Ensembl)"
+    else:
+        offline_record = get_offline_variant(actual_rsid) or get_offline_variant(search_query)
+        if offline_record:
+            data = offline_record
+            data_mode_label = "Offline Demonstration Mode (Reference / Synthetic Data)"
+            st.warning("⚠️ **OFFLINE DEMONSTRATION MODE**: Displaying local reference variant data. Missing in-silico scores are marked as N/A and are not fabricated.")
+        else:
+            data = {"success": False}
+            data_mode_label = "Offline Demonstration Mode"
 
+    if use_real_api:
         # Show which APIs returned data for this query
         st.caption("Data Retrieved from:")
         status_result_col1, status_result_col2, status_result_col3 = st.columns(3)
@@ -615,7 +642,11 @@ if search_button and variant_id:
 
         st.divider()
 
-        if data['success']:
+        if data.get('success'):
+            assembly = data.get("genome_assembly")
+            if not assembly and data.get("ensembl") and data["ensembl"].get("mappings"):
+                assembly = data["ensembl"]["mappings"][0].get("assembly", "GRCh38")
+            st.caption(f"**Variant ID:** `{actual_rsid}` | **Genome Assembly:** `{assembly or 'GRCh38 (Default)'}` | **Source:** {data_mode_label}")
             # Create tabs for organized display
             tab1, tab2, tab3, tab4, tab5 = st.tabs(["Overview", "Visualizations", "Detailed Data", "Export", "Help"])
             

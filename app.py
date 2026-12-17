@@ -22,11 +22,16 @@ from src.explainability import (
 )
 from src.pages_phase3 import (
     render_analysis_history,
-    render_dashboard,
     render_family_history,
     render_inheritance_calculator,
     render_patient_profile,
     render_risk_interpretation,
+)
+from src.pages_phase4 import (
+    render_about_help,
+    render_dashboard_v2,
+    render_model_info,
+    render_reports_page,
 )
 import pandas as pd
 import json
@@ -41,197 +46,56 @@ st.set_page_config(
     initial_sidebar_state="expanded"
 )
 
-# Custom CSS for One Dark Atom theme
-st.markdown("""
-<style>
-    /* Global font - Consolas */
-    html, body, [class*="css"], .stMarkdown, .stText, p, h1, h2, h3, h4, h5, h6,
-    .stButton button, .stTextInput input, .stSelectbox, div, span {
-        font-family: 'Consolas', 'Monaco', 'Courier New', monospace !important;
-    }
-
-    /* Background color - Light grayish white */
-    .stApp {
-        background-color: #f5f5f5 !important;
-    }
-
-    /* Main content area */
-    .main .block-container {
-        background-color: #fafafa !important;
-    }
-
-    /* Sidebar background */
-    [data-testid="stSidebar"] {
-        background-color: #e8e8e8 !important;
-    }
-            
-    [data-testid="stIconMaterial"] {
-        text-indent: -9999px !important;
-        display: inline-block !important;
-        width: 0 !important;
-        overflow: hidden !important;
-    }
-            
-
-
-    [data-testid="StyledLinkIconContainer"],
-    [data-testid="collapsedControl"],
-    .stExpander [data-testid="StyledLinkIconContainer"],
-    .stExpander svg,
-    button[kind="header"] svg,
-    span[data-baseweb="icon"],
-    [data-testid="stSidebarNav"] button svg,
-    [data-testid="baseButton-header"] svg,
-    [data-testid="baseButton-headerNoPadding"] svg,
-    button[aria-label*="Collapse"] svg,
-    button[aria-label*="collapse"] svg,
-    .css-1kyxreq svg,
-    [class*="viewerBadge"],
-    details summary svg,
-    summary svg {
-        display: none !important;
-        visibility: hidden !important;
-    }
-
-    /* One Dark Atom theme colors for headings */
-    .stMarkdown h1 {
-        color: #61afef !important;  /* Blue */
-    }
-
-    /* Main title - Blue without glow */
-    h1 {
-        color: #61afef !important;
-    }
-
-    .stMarkdown h2 {
-        color: #e06c75 !important;  /* Red */
-    }
-
-    .stMarkdown h3 {
-        color: #98c379 !important;  /* Green */
-    }
-
-    .stMarkdown h4 {
-        color: #e5c07b !important;  /* Yellow */
-    }
-
-    /* Tab text color */
-    .stTabs [data-baseweb="tab-list"] button {
-        color: #4a4a4a !important;
-    }
-
-    .stTabs [data-baseweb="tab-list"] button[aria-selected="true"] {
-        color: #61afef !important;
-    }
-
-    /* Help tab (5th tab) - Red color */
-    .stTabs [data-baseweb="tab-list"] button:nth-child(5) {
-        color: #e06c75 !important;
-    }
-
-    .stTabs [data-baseweb="tab-list"] button:nth-child(5)[aria-selected="true"] {
-        color: #e06c75 !important;
-        font-weight: bold !important;
-    }
-
-    /* Sidebar small caption text */
-    .sidebar-caption {
-        font-size: 0.75rem !important;
-        color: #5c6370 !important;
-        line-height: 1.2 !important;
-    }
-
-    /* Smaller metric labels and values */
-    [data-testid="stMetricLabel"] {
-        font-size: 0.85rem !important;
-    }
-
-    [data-testid="stMetricValue"] {
-        font-size: 1.1rem !important;
-        white-space: nowrap !important;
-        overflow: hidden !important;
-        text-overflow: ellipsis !important;
-        max-width: 100% !important;
-        display: block !important;
-    }
-
-    /* Metric hover to show full content */
-    [data-testid="stMetric"]:hover [data-testid="stMetricValue"] {
-        overflow: visible !important;
-        white-space: normal !important;
-        background-color: #ffffff !important;
-        border: 1px solid #e06c75 !important;
-        padding: 4px 8px !important;
-        border-radius: 4px !important;
-        box-shadow: 0 2px 8px rgba(0,0,0,0.15) !important;
-        z-index: 1000 !important;
-        position: relative !important;
-    }
-
-    /* Smaller API status boxes */
-    .api-status-box {
-        padding: 8px 12px !important;
-        font-size: 0.85rem !important;
-        border-radius: 6px !important;
-    }
-
-    /* Make success/error alerts more compact */
-    .stAlert {
-        padding: 0.5rem 0.75rem !important;
-    }
-
-    [data-testid="stNotification"] > div {
-        padding: 0.5rem 0.75rem !important;
-        font-size: 0.85rem !important;
-    }
-
-
-    /* Gene icon positioning - next to main title */
-    .gene-icon {
-        position: absolute;
-        top: -20px;
-        right: 0px;
-        width: 180px;
-        height: 180px;
-        opacity: 0.7;
-        z-index: 999;
-    }
-
-    /* Make title container relative for icon positioning */
-    .main h1 {
-        position: relative;
-    }
-</style>
-""", unsafe_allow_html=True)
-
-# Add gene icon at top right
-st.markdown("""
-<img src="https://cdn-icons-png.flaticon.com/512/10004/10004916.png" class="gene-icon" alt="Gene Icon">
-""", unsafe_allow_html=True)
-
-# Initialize API client
 @st.cache_resource
 def get_api_client():
     return GeneticDataAPIClient()
 
 client = get_api_client()
 
-# Sidebar - Navigation
+@st.cache_resource
+def get_database():
+    db_inst = GeneRiskDatabase()
+    seed_synthetic_patients(db_inst)
+    return db_inst
+
+@st.cache_resource
+def get_ml_classifier():
+    return VariantMLClassifier()
+
+db = get_database()
+ml_classifier = get_ml_classifier()
+
+st.sidebar.title("GeneRisk AI")
+st.sidebar.caption("Genetics research demo")
+
 nav_page = st.sidebar.radio(
     "Navigation",
     [
-        "Genetic Explorer & ML Analysis",
         "Dashboard",
+        "Genetic Explorer & ML Analysis",
         "Patient Profile",
         "Family History",
         "Inheritance Calculator",
         "Genetic Risk Interpretation",
+        "Reports",
         "Analysis History",
+        "Model Information",
+        "About & Help",
     ],
 )
 
+st.sidebar.divider()
+use_real_api = st.sidebar.checkbox(
+    "Use Real API",
+    value=True,
+    help="Use public data sources for variant searches. Turn this off to explore local demo data.",
+)
+st.sidebar.caption(
+    "**Data mode:** Live public APIs" if use_real_api else "**Data mode:** Offline demo"
+)
+
 if nav_page == "Dashboard":
-    render_dashboard(db)
+    render_dashboard_v2(db, ml_classifier, use_real_api)
     st.stop()
 elif nav_page == "Patient Profile":
     render_patient_profile(db)
@@ -245,140 +109,57 @@ elif nav_page == "Inheritance Calculator":
 elif nav_page == "Genetic Risk Interpretation":
     render_risk_interpretation(db)
     st.stop()
+elif nav_page == "Reports":
+    render_reports_page(db)
+    st.stop()
 elif nav_page == "Analysis History":
     render_analysis_history(db)
     st.stop()
+elif nav_page == "Model Information":
+    render_model_info(ml_classifier)
+    st.stop()
+elif nav_page == "About & Help":
+    render_about_help()
+    st.stop()
 
-# Header
 st.title("Genetic Data Explorer")
-st.markdown("**Comprehensive variant annotation from multiple data sources**")
-st.divider()
+st.write("Look up a genetic variant or gene to see available annotations and analysis.")
 
-# Sidebar - Settings
-st.sidebar.title("Settings")
+with st.sidebar.expander("Data sources and coverage"):
+    st.markdown("""
+- [FAVOR API](https://docs.genohub.org/) (functional annotations and pathogenicity scores)
+- [MyVariant.info](https://myvariant.info/) (clinical significance and disease associations)
+- [Ensembl REST API](https://rest.ensembl.org/) (genomic coordinates and population frequencies)
+""")
+    sources_col, fields_col = st.columns(2)
+    sources_col.metric("APIs", "3")
+    fields_col.metric("Data fields", "200+")
 
-# Toggle for Mock vs Real API
-use_real_api = st.sidebar.checkbox(
-    "Use Real API",
-    value=True,
-    help="Toggle between real API calls and mock data"
-)
-
-if use_real_api:
-    st.sidebar.success("Using Real APIs")
-else:
-    st.sidebar.info("Using Mock Data")
-
-# Sidebar - Data Sources
-st.sidebar.divider()
-st.sidebar.subheader("Data Sources")
-st.sidebar.markdown("""
-**[FAVOR API](https://docs.genohub.org/)**
-<span class="sidebar-caption">Functional annotation, pathogenicity scores</span>
-
-**[MyVariant.info](https://myvariant.info/)**
-<span class="sidebar-caption">Clinical significance, disease associations</span>
-
-**[Ensembl REST API](https://rest.ensembl.org/)**
-<span class="sidebar-caption">Genomic coordinates, population frequencies</span>
-""", unsafe_allow_html=True)
-
-# Sidebar - Stats
-st.sidebar.divider()
-st.sidebar.subheader("Quick Stats")
-st.sidebar.metric("APIs Integrated", "3")  # Changed from 2 to 3
-st.sidebar.metric("Data Fields", "200+")   # Updated
-
-# Main search section
-st.subheader("Variant Annotation Search")
-
-# Search input
-col1, col2 = st.columns([4, 1])
-
-with col1:
+with st.form("variant_search", border=True):
     variant_id = st.text_input(
-        "Variant rsID or Gene Symbol",
-        value="",
-        placeholder="Type in Variant rsID or Gene Symbol",
-        label_visibility="collapsed"
+        "Variant rsID or gene symbol",
+        key="variant_search_query",
+        placeholder="e.g. rs429358 or APOE",
     )
+    search_button = st.form_submit_button("Search", type="primary")
 
-with col2:
-    search_button = st.button("Search", type="primary", use_container_width=True)
+def set_variant_search(query: str):
+    st.session_state["variant_search_query"] = query
 
-# Quick select examples
-st.caption("Quick examples:")
-col1, col2, col3, col4, col5, col6 = st.columns(6)
 
-with col1:
-    if st.button("rs429358", use_container_width=True):
-        variant_id = "rs429358"
+st.caption("Try an example")
+examples = ("rs429358", "rs7412", "APOE", "BRCA1", "TP53")
+example_columns = st.columns(len(examples))
+for column, example in zip(example_columns, examples):
+    if column.button(example, width="stretch", on_click=set_variant_search, args=(example,)):
+        variant_id = example
         search_button = True
 
-with col2:
-    if st.button("rs7412", use_container_width=True):
-        variant_id = "rs7412"
-        search_button = True
 
-with col3:
-    if st.button("APOE", use_container_width=True):
-        variant_id = "APOE"
-        search_button = True
+st.button("Clear search", on_click=set_variant_search, args=("",))
 
-with col4:
-    if st.button("BRCA1", use_container_width=True):
-        variant_id = "BRCA1"
-        search_button = True
-
-with col5:
-    if st.button("TP53", use_container_width=True):
-        variant_id = "TP53"
-        search_button = True
-
-with col6:
-    if st.button("Clear", use_container_width=True):
-        variant_id = ""
-
-st.divider()
-
-# API Status Display (always visible)
-st.caption("API Connection Status:")
-status_col1, status_col2, status_col3 = st.columns(3)
-
-with status_col1:
-    st.markdown('<div class="api-status-box">', unsafe_allow_html=True)
-    st.success("✓ FAVOR API", icon="😊")
-    st.markdown('</div>', unsafe_allow_html=True)
-
-with status_col2:
-    st.markdown('<div class="api-status-box">', unsafe_allow_html=True)
-    st.success("✓ MyVariant.info", icon="😊")
-    st.markdown('</div>', unsafe_allow_html=True)
-
-with status_col3:
-    st.markdown('<div class="api-status-box">', unsafe_allow_html=True)
-    st.success("✓ Ensembl REST", icon="😊")
-    st.markdown('</div>', unsafe_allow_html=True)
-
-st.divider()
-
-# Visualization functions are imported from src.visualizations
-
-
-@st.cache_resource
-def get_database():
-    db = GeneRiskDatabase()
-    seed_synthetic_patients(db)
-    return db
-
-
-@st.cache_resource
-def get_ml_classifier():
-    return VariantMLClassifier()
-
-
-db = get_database()
-ml_classifier = get_ml_classifier()
+if search_button and not variant_id.strip():
+    st.warning("Enter a variant rsID or gene symbol, or choose an example above.")
 
 # Cached API fetch function to avoid redundant requests
 @st.cache_data(ttl=3600)  # Cache for 1 hour
@@ -387,7 +168,7 @@ def fetch_variant_data_cached(variant_id: str):
     return client.get_combined_data(variant_id)
 
 # Search functionality
-if search_button and variant_id:
+if search_button and variant_id.strip():
     # Determine if input is rsID or gene symbol
     is_rsid = bool(re.match(r'^rs\d+$', variant_id.strip(), re.IGNORECASE))
 
@@ -431,23 +212,13 @@ if search_button and variant_id:
 
     if use_real_api:
         # Show which APIs returned data for this query
-        st.caption("Data Retrieved from:")
-        status_result_col1, status_result_col2, status_result_col3 = st.columns(3)
-        with status_result_col1:
-            if data.get('favor'):
-                st.success("✓ FAVOR", icon="😊")
+        st.caption("Data sources for this search")
+        providers = (("favor", "FAVOR"), ("myvariant", "MyVariant.info"), ("ensembl", "Ensembl"))
+        for column, (key, name) in zip(st.columns(len(providers)), providers):
+            if data.get(key):
+                column.success(f"{name}: data found")
             else:
-                st.error("✗ FAVOR", icon="😔")
-        with status_result_col2:
-            if data.get('myvariant'):
-                st.success("✓ MyVariant", icon="😊")
-            else:
-                st.error("✗ MyVariant", icon="😔")
-        with status_result_col3:
-            if data.get('ensembl'):
-                st.success("✓ Ensembl", icon="😊")
-            else:
-                st.error("✗ Ensembl", icon="😔")
+                column.info(f"{name}: no data returned")
 
         st.divider()
 
@@ -938,7 +709,7 @@ if search_button and variant_id:
 
         else:
             st.error(f"Failed to retrieve data for {variant_id}")
-            st.info("Try using mock data mode or verify the variant ID is valid")
+            st.info("Check the variant ID or turn off 'Use Real API' in the sidebar to explore demo data.")
     
     else:
         # Use Mock Data

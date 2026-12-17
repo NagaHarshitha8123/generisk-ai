@@ -9,6 +9,12 @@ __pycache__/
 *$py.class
 *.so
 
+# Local test and database artifacts
+.pytest_cache/
+/tmp*/
+/data/generisk.db
+/data/generisk.db-*
+
 # Distribution and packaging
 .Python
 build/

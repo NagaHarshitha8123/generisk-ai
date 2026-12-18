@@ -1,6 +1,57 @@
+import logging
 import requests
 import json
-from typing import Dict, Optional, List
+import math
+import re
+from pathlib import Path
+from typing import Any, Dict, Optional
+
+from src.variant_workspace import clinical_evidence
+
+LOGGER = logging.getLogger(__name__)
+RSID = re.compile(r"rs[0-9]{1,16}", re.IGNORECASE)
+MYVARIANT_SNV = re.compile(r"chr(?:[0-9]{1,2}|X|Y|M|MT):g\.[0-9]{1,9}[ACGT]>[ACGT]")
+MOCK_DATA_DIR = Path(__file__).resolve().parents[1] / "mock_data"
+
+
+def numeric_score(value: Any) -> Optional[float]:
+    try:
+        score = float(value)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return score if math.isfinite(score) else None
+
+
+def first_numeric(value: Any) -> Optional[float]:
+    if isinstance(value, list):
+        return next((number for item in value if (number := numeric_score(item)) is not None), None)
+    return numeric_score(value)
+
+
+def dbnsfp_scores(record: dict) -> dict:
+    scores = record.get("dbnsfp") or {}
+    polyphen = scores.get("polyphen2") or {}
+    return {
+        "polyphen2_hdiv": first_numeric((polyphen.get("hdiv") or {}).get("score")),
+        "polyphen2_hvar": first_numeric((polyphen.get("hvar") or {}).get("score")),
+        "sift_score": first_numeric((scores.get("sift") or {}).get("score")),
+    }
+
+
+def extract_population_frequency(record: dict) -> Optional[float]:
+    """Read overall gnomAD alternate-allele frequency, preferring exomes."""
+    for source in ("gnomad_exome", "gnomad_genome"):
+        population = record.get(source) or {}
+        if not isinstance(population, dict):
+            continue
+        value = population.get("af")
+        if isinstance(value, dict):
+            value = value.get("af")
+        frequency = numeric_score(value)
+        if frequency is not None and 0 <= frequency <= 1:
+            return frequency
+    return None
+
 
 class GeneticDataAPIClient:
     """
@@ -26,9 +77,11 @@ class GeneticDataAPIClient:
         Returns:
             Dictionary with FAVOR annotation or None if failed
         """
+        if not isinstance(rsid, str) or not RSID.fullmatch(rsid):
+            return None
         try:
             url = f"{self.favor_base}/rsids/{rsid}"
-            response = requests.get(url, timeout=self.timeout)
+            response = requests.get(url, timeout=self.timeout, allow_redirects=False)
             
             if response.status_code == 200:
                 data = response.json()
@@ -50,13 +103,13 @@ class GeneticDataAPIClient:
                         "category": variant.get('genecode_comprehensive_category'),
                         "exonic_category": variant.get('genecode_comprehensive_exonic_category'),
                         "exonic_info": variant.get('genecode_comprehensive_exonic_info'),
-                        "bravo_af": variant.get('bravo_af'),
+                        "bravo_af": numeric_score(variant.get('bravo_af')),
                         "bravo_an": variant.get('bravo_an'),
                         "bravo_ac": variant.get('bravo_ac'),
-                        "polyphen2_hdiv_score": variant.get('polyphen2_hdiv_score'),
-                        "polyphen2_hvar_score": variant.get('polyphen2_hvar_score'),
-                        "sift_score": variant.get('sift_score'),
-                        "cadd_phred": variant.get('cadd_phred'),
+                        "polyphen2_hdiv_score": numeric_score(variant.get('polyphen2_hdiv_score')),
+                        "polyphen2_hvar_score": numeric_score(variant.get('polyphen2_hvar_score')),
+                        "sift_score": numeric_score(variant.get('sift_score')),
+                        "cadd_phred": numeric_score(variant.get('cadd_phred')),
                         "mutation_taster_score": variant.get('mutation_taster_score'),
                         "mutation_assessor_score": variant.get('mutation_assessor_score'),
                         "metasvm_pred": variant.get('metasvm_pred'),
@@ -69,14 +122,13 @@ class GeneticDataAPIClient:
                 return None
             
             elif response.status_code == 404:
-                print(f"FAVOR API: rsID {rsid} not found")
                 return None
             else:
-                print(f"FAVOR API error: {response.status_code}")
+                LOGGER.warning("FAVOR unavailable (HTTP %s)", response.status_code)
                 return None
             
         except Exception as e:
-            print(f"FAVOR API exception: {e}")
+            LOGGER.warning("FAVOR annotation failed (%s)", type(e).__name__)
             return None
     
     def get_myvariant_data(self, rsid: str) -> Optional[Dict]:
@@ -89,16 +141,32 @@ class GeneticDataAPIClient:
         Returns:
             Dictionary with variant data or None if failed
         """
+        if not isinstance(rsid, str) or not (RSID.fullmatch(rsid) or MYVARIANT_SNV.fullmatch(rsid)):
+            return None
         try:
             url = f"{self.myvariant_base}/variant/{rsid}"
             params = {
-                "fields": "dbsnp,cadd,clinvar,dbnsfp"
+                "fields": "dbsnp,cadd,clinvar,dbnsfp,vcf,chrom,gnomad_exome.af.af,gnomad_genome.af.af"
             }
             
-            response = requests.get(url, params=params, timeout=self.timeout)
+            response = requests.get(url, params=params, timeout=self.timeout, allow_redirects=False)
             
-            if response.status_code == 200:
+            if response.status_code == 404 and re.fullmatch(r"rs[0-9]+", rsid, re.IGNORECASE):
+                response = requests.get(
+                    f"{self.myvariant_base}/query",
+                    params={**params, "q": f"dbsnp.rsid:{rsid}", "size": 2},
+                    timeout=self.timeout,
+                    allow_redirects=False,
+                )
+                hits = response.json().get("hits", []) if response.status_code == 200 else []
+                if len(hits) != 1:
+                    return None
+                data = hits[0]
+            elif response.status_code == 200:
                 data = response.json()
+            else:
+                return None
+            if isinstance(data, dict):
                 
                 # Parse and structure the data
                 result = {
@@ -108,21 +176,52 @@ class GeneticDataAPIClient:
                     "consequence": None,
                     "cadd_score": None,
                     "clinical_significance": None,
-                    "diseases": []
+                    "diseases": [],
+                    "allele_frequency": extract_population_frequency(data),
+                    **dbnsfp_scores(data),
                 }
+                vcf = data.get("vcf") or {}
+                clinvar = data.get("clinvar") or {}
+                dbsnp = data.get("dbsnp") or {}
+                if isinstance(dbsnp, dict) and isinstance(dbsnp.get("rsid"), str):
+                    result["rsid"] = dbsnp["rsid"]
+                if isinstance(vcf, dict) and isinstance(clinvar, dict):
+                    chromosome = data.get("chrom") or clinvar.get("chrom")
+                    result["allele_locus"] = {
+                        "chromosome": chromosome,
+                        "ref": vcf.get("ref") or clinvar.get("ref"),
+                        "alt": vcf.get("alt") or clinvar.get("alt"),
+                        "GRCh37": (clinvar.get("hg19") or {}).get("start") or vcf.get("position"),
+                        "GRCh38": (clinvar.get("hg38") or {}).get("start"),
+                    }
                 
                 # Extract gene name
                 if 'cadd' in data:
                     cadd = data['cadd']
-                    if 'gene' in cadd:
-                        result['gene'] = cadd['gene'].get('genename', None)
+                    genes = cadd.get("gene") or []
+                    if isinstance(genes, dict):
+                        genes = [genes]
+                    result["gene"] = next(
+                        (gene["genename"] for gene in genes if isinstance(gene, dict) and gene.get("genename")),
+                        None,
+                    )
                     result['consequence'] = cadd.get('consequence', None)
-                    result['cadd_score'] = cadd.get('phred', None)
+                    result['cadd_score'] = first_numeric(cadd.get('phred'))
                 
                 # Extract clinical significance
                 if 'clinvar' in data:
                     clinvar = data['clinvar']
                     result['clinical_significance'] = clinvar.get('clinical_significance', None)
+                    reports = clinvar.get("rcv") or []
+                    if isinstance(reports, dict):
+                        reports = [reports]
+                    result["clinical_reports"] = [
+                        {
+                            "significance": report.get("clinical_significance"),
+                            "review": report.get("review_status"),
+                        }
+                        for report in reports if isinstance(report, dict)
+                    ]
                     
                     # Get disease associations
                     conditions = clinvar.get('conditions', [])
@@ -136,7 +235,7 @@ class GeneticDataAPIClient:
             return None
             
         except Exception as e:
-            print(f"MyVariant API exception: {e}")
+            LOGGER.warning("MyVariant annotation failed (%s)", type(e).__name__)
             return None
     
     def query_gene_to_rsid(self, gene_symbol: str) -> Optional[str]:
@@ -164,10 +263,11 @@ class GeneticDataAPIClient:
                 'LDLR': 'rs28942080'     # Familial hypercholesterolemia
             }
 
-            gene_upper = gene_symbol.upper()
+            gene_upper = gene_symbol.strip().upper()
+            if not re.fullmatch(r"[A-Z][A-Z0-9_-]{0,39}", gene_upper):
+                return None
             if gene_upper in GENE_MAPPING:
                 result = GENE_MAPPING[gene_upper]
-                print(f"[GENE QUERY] Found predefined variant for {gene_upper}: {result}")
                 return result
 
             # If not in predefined list, try API query
@@ -178,14 +278,13 @@ class GeneticDataAPIClient:
                 'size': 20
             }
 
-            response = requests.get(url, params=params, timeout=self.timeout)
+            response = requests.get(url, params=params, timeout=self.timeout, allow_redirects=False)
 
             if response.status_code == 200:
                 data = response.json()
                 hits = data.get('hits', [])
 
                 if not hits:
-                    print(f"[GENE QUERY] No variants found for gene: {gene_symbol}")
                     return None
 
                 # Priority: Pathogenic > Likely pathogenic > Other
@@ -195,78 +294,57 @@ class GeneticDataAPIClient:
 
                 for hit in hits:
                     rsid = hit.get('dbsnp', {}).get('rsid')
-                    if not rsid:
+                    if not isinstance(rsid, str) or not RSID.fullmatch(rsid):
                         continue
 
-                    # Get clinical significance
-                    significance_raw = hit.get('clinvar', {}).get('clinical_significance', '')
-
-                    # Handle both string and list formats
-                    if isinstance(significance_raw, list):
-                        significance = ' '.join(significance_raw).lower()
-                    else:
-                        significance = str(significance_raw).lower()
-
-                    if 'pathogenic' in significance and 'likely' not in significance:
-                        pathogenic_variants.append(rsid)
-                    elif 'likely pathogenic' in significance:
-                        likely_pathogenic.append(rsid)
-                    else:
+                    evidence = clinical_evidence((hit.get("clinvar") or {}).get("clinical_significance"))
+                    if evidence["classification"] != "Reported pathogenic direction":
                         other_variants.append(rsid)
+                    elif "pathogenic" in evidence["assertions"]:
+                        pathogenic_variants.append(rsid)
+                    else:
+                        likely_pathogenic.append(rsid)
 
                 # Return highest priority variant
                 if pathogenic_variants:
                     result = pathogenic_variants[0]
-                    print(f"[GENE QUERY] Found pathogenic variant for {gene_symbol}: {result}")
                     return result
                 elif likely_pathogenic:
                     result = likely_pathogenic[0]
-                    print(f"[GENE QUERY] Found likely pathogenic variant for {gene_symbol}: {result}")
                     return result
                 elif other_variants:
                     result = other_variants[0]
-                    print(f"[GENE QUERY] Found variant for {gene_symbol}: {result}")
                     return result
-                else:
-                    # Fallback: return first hit with rsid
-                    for hit in hits:
-                        rsid = hit.get('dbsnp', {}).get('rsid')
-                        if rsid:
-                            print(f"[GENE QUERY] Found variant (no clinical data) for {gene_symbol}: {rsid}")
-                            return rsid
-
-                    return None
+                return None
             else:
-                print(f"[GENE QUERY] API error: {response.status_code}")
+                LOGGER.warning("MyVariant gene query failed (HTTP %s)", response.status_code)
                 return None
 
         except Exception as e:
-            print(f"[GENE QUERY EXCEPTION] {type(e).__name__}: {str(e)}")
+            LOGGER.warning("MyVariant gene query failed (%s)", type(e).__name__)
             return None
 
     def get_ensembl_data(self, rsid: str) -> Optional[Dict]:
         """Get variant data from Ensembl REST API"""
+        if not isinstance(rsid, str) or not RSID.fullmatch(rsid):
+            return None
         try:
             url = f"{self.ensembl_base}/variation/human/{rsid}"
             # Ensembl requires proper headers for API access
             headers = {
                 'Accept': 'application/json',
-                'User-Agent': 'GeneticDataExplorer/1.0 (Educational project; contact: student@university.edu)'
+                'User-Agent': 'GeneRiskAI/2.0 (educational research)'
             }
 
-            print(f"[DEBUG] Ensembl URL: {url}")
-            response = requests.get(url, headers=headers, timeout=self.timeout)
-            print(f"[DEBUG] Ensembl status code: {response.status_code}")
+            response = requests.get(url, headers=headers, timeout=self.timeout, allow_redirects=False)
 
             # Check for rate limiting (429 Too Many Requests)
             if response.status_code == 429:
-                retry_after = response.headers.get('Retry-After', '60')
-                print(f"[ENSEMBL] Rate limited. Retry after {retry_after} seconds")
+                LOGGER.warning("Ensembl returned HTTP 429")
                 return None
 
             if response.status_code == 200:
                 data = response.json()
-                print(f"[DEBUG] Ensembl data keys: {list(data.keys())[:10]}")
 
                 result = {
                     "variant_id": rsid,
@@ -296,18 +374,16 @@ class GeneticDataAPIClient:
                             "location": mapping.get('location')
                         })
 
-                print(f"[DEBUG] Ensembl result successful with {len(result['mappings'])} mappings")
                 return result
 
             elif response.status_code == 404:
-                print(f"[ENSEMBL] rsID {rsid} not found (404)")
                 return None
             else:
-                print(f"[ENSEMBL ERROR] Status {response.status_code}: {response.text[:200]}")
+                LOGGER.warning("Ensembl annotation failed (HTTP %s)", response.status_code)
                 return None
 
         except Exception as e:
-            print(f"[ENSEMBL EXCEPTION] {type(e).__name__}: {str(e)}")
+            LOGGER.warning("Ensembl annotation failed (%s)", type(e).__name__)
             return None
     
 
@@ -361,9 +437,11 @@ class GeneticDataAPIClient:
         Returns:
             Dictionary with mock data or None if error
         """
+        if not re.fullmatch(r"[A-Za-z0-9_-]+\.json", filename):
+            return None
         try:
-            with open(f"mock_data/{filename}", "r") as f:
+            with (MOCK_DATA_DIR / filename).open(encoding="utf-8") as f:
                 return json.load(f)
-        except Exception as e:
-            print(f"Error loading mock data {filename}: {e}")
+        except (OSError, ValueError) as e:
+            LOGGER.warning("Could not open bundled mock data (%s)", type(e).__name__)
             return None

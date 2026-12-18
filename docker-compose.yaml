@@ -1,19 +1,11 @@
-version: '3.8'
-
 services:
   genetic-data-explorer:
-    build:
-      context: .
-      dockerfile: Dockerfile
-    container_name: genetic_data_explorer
+    build: .
     ports:
-      - "8501:8501"
-    environment:
-      - PYTHONUNBUFFERED=1
+      - "127.0.0.1:8501:8501"
+    volumes:
+      - generisk-data:/var/lib/generisk
     restart: unless-stopped
-    healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8501/_stcore/health"]
-      interval: 30s
-      timeout: 10s
-      retries: 3
-      start_period: 5s
+
+volumes:
+  generisk-data:

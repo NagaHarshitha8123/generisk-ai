@@ -46,7 +46,8 @@ EDUCATIONAL_EXAMPLES = {
 LIMITATIONS_TEXT = (
     "Mendelian probabilities are conditional theoretical expectations assuming "
     "complete penetrance, single-gene causation, accurate parental genotypes, and "
-    "no de novo mutations. Real-world expression can be modified by incomplete "
+    "no de novo mutations. X-linked calculations weight the modeled XX and XY outcomes equally. "
+    "Real-world expression can be modified by incomplete "
     "penetrance, variable expressivity, modifier genes, and environmental factors."
 )
 
@@ -98,8 +99,10 @@ def calculate_mendelian_inheritance(
         }
 
     if (
-        not parent1_genotype
-        or not parent2_genotype
+        not isinstance(parent1_genotype, str)
+        or not isinstance(parent2_genotype, str)
+        or not parent1_genotype.strip()
+        or not parent2_genotype.strip()
         or "unknown" in parent1_genotype.lower()
         or "unknown" in parent2_genotype.lower()
     ):
@@ -109,8 +112,10 @@ def calculate_mendelian_inheritance(
         }
 
     if mode in ("autosomal_dominant", "autosomal_recessive"):
-        g1 = _autosomal_gametes(parent1_genotype.strip())
-        g2 = _autosomal_gametes(parent2_genotype.strip())
+        parent1_genotype = "".join(sorted(parent1_genotype.strip()))
+        parent2_genotype = "".join(sorted(parent2_genotype.strip()))
+        g1 = _autosomal_gametes(parent1_genotype)
+        g2 = _autosomal_gametes(parent2_genotype)
         if not g1 or not g2:
             return {
                 "status": "insufficient_information",
@@ -132,8 +137,10 @@ def calculate_mendelian_inheritance(
 
     else:
         # X-linked: parent1 = mother, parent2 = father
-        g1 = _x_linked_mother_gametes(parent1_genotype.strip())
-        g2 = _x_linked_father_gametes(parent2_genotype.strip())
+        parent1_genotype = " ".join(sorted(parent1_genotype.split()))
+        parent2_genotype = " ".join(sorted(parent2_genotype.split(), key=lambda allele: allele == "Y"))
+        g1 = _x_linked_mother_gametes(parent1_genotype)
+        g2 = _x_linked_father_gametes(parent2_genotype)
         if not g1 or not g2:
             return {
                 "status": "insufficient_information",

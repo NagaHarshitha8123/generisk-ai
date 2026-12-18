@@ -1,10 +1,22 @@
 [theme]
 base="light"
-primaryColor="#0D6B64"
-backgroundColor="#FFFFFF"
-secondaryBackgroundColor="#F0F5F5"
-textColor="#182D38"
+primaryColor="#126B64"
+backgroundColor="#F7FAFC"
+secondaryBackgroundColor="#EDF3F6"
+textColor="#142B40"
 font="sans serif"
+showWidgetBorder=true
+chartCategoricalColors=["#177A75", "#416A9A", "#AD6A22", "#A33855", "#66568D", "#637A89"]
+
+[theme.sidebar]
+backgroundColor="#F0F5F8"
+secondaryBackgroundColor="#FFFFFF"
 
 [server]
 headless = true
+address = "127.0.0.1"
+enableCORS = true
+enableXsrfProtection = true
+
+[browser]
+gatherUsageStats = false

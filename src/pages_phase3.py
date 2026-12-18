@@ -1,11 +1,12 @@
 """
 Phase 3 Streamlit page renderers for GeneRisk AI (educational prototype).
 
-Provides Dashboard, Patient Profile, Family History (with Plotly pedigree),
+Provides Patient Profile, Family History (with Plotly pedigree),
 Mendelian Inheritance Calculator, Genetic Risk Interpretation, and Analysis History.
 """
 
-from typing import Optional
+import sqlite3
+
 import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
@@ -16,56 +17,38 @@ from src.mendelian import (
     calculate_mendelian_inheritance,
 )
 from src.risk_interpreter import interpret_genetic_evidence
-
-
-def render_dashboard(db) -> None:
-    st.title("🧬 GeneRisk AI — Educational Dashboard")
-    st.info(
-        "**Educational Prototype Disclaimer:** GeneRisk AI is an academic research "
-        "prototype. It is **not** a clinically validated diagnostic system. All patient "
-        "records are synthetic demonstration data."
-    )
-
-    patients = db.list_patients()
-    analyses = db.list_variant_analyses()
-    ml_preds = db.list_ml_predictions()
-    history = db.list_analysis_history()
-
-    c1, c2, c3, c4 = st.columns(4)
-    c1.metric("Synthetic Patients", len(patients))
-    c2.metric("Variant Analyses", len(analyses))
-    c3.metric("ML Predictions", len(ml_preds))
-    c4.metric("Saved Interpretations", len(history))
-
-    st.markdown("### Active Synthetic Patient")
-    active_id = st.session_state.get("active_patient_id")
-    if active_id:
-        p = db.get_patient(active_id)
-        if p:
-            st.success(f"Selected: **{p['display_name']}** (`{p['patient_code']}`)")
-        else:
-            st.warning("Previously selected patient no longer exists.")
-    else:
-        st.caption("No active patient selected. Go to **Patient Profile** to select or create one.")
+from src.pedigree import GENOTYPES, SEXES, STATUSES, normalize_pedigree, pedigree_template, plot_pedigree, summarize_pedigree
 
 
 def render_patient_profile(db) -> None:
     st.title("👤 Synthetic Patient Profile Management")
-    st.caption("All records are synthetic demonstration data stored in local SQLite (`data/generisk.db`).")
+    st.caption("Synthetic demonstration records are stored in local SQLite.")
 
     patients = db.list_patients()
     if patients:
-        options = {f"{p['patient_code']} — {p['display_name']}": p["id"] for p in patients}
-        selected_label = st.selectbox("Select Active Synthetic Patient", list(options.keys()))
-        selected_id = options[selected_label]
+        options = {p["id"]: f"{p['patient_code']} — {p['display_name']}" for p in patients}
+        patient_ids = list(options)
+        active_id = st.session_state.get("active_patient_id")
+        created_id = st.session_state.pop("new_patient_id", None)
+        if created_id in options:
+            st.session_state["patient_profile_selector"] = created_id
+        elif st.session_state.get("patient_profile_selector") not in options:
+            st.session_state.pop("patient_profile_selector", None)
+        selected_id = st.selectbox(
+            "Select Active Synthetic Patient",
+            patient_ids,
+            index=patient_ids.index(active_id) if active_id in options else 0,
+            key="patient_profile_selector",
+            format_func=options.__getitem__,
+        )
         st.session_state["active_patient_id"] = selected_id
         patient = db.get_patient(selected_id)
 
         with st.expander("View / Update Selected Patient", expanded=True):
-            with st.form("update_patient_form"):
+            with st.form(f"update_patient_form_{selected_id}"):
                 name = st.text_input("Synthetic Name", value=patient["display_name"])
                 c1, c2 = st.columns(2)
-                age = c1.number_input("Age", min_value=0, max_value=120, value=int(patient["age"] or 30))
+                age = c1.number_input("Age", min_value=0, max_value=120, value=patient["age"] if patient["age"] is not None else 30)
                 sex = c2.selectbox("Sex", ["Female", "Male", "Other"], index=["Female", "Male", "Other"].index(patient["sex"]) if patient.get("sex") in ("Female", "Male", "Other") else 0)
                 med_hist = st.text_area("Relevant Medical History", value=patient.get("medical_history") or "")
                 known_cond = st.text_area("Known Genetic Conditions", value=patient.get("known_conditions") or "")
@@ -92,8 +75,6 @@ def render_patient_profile(db) -> None:
     st.markdown("### Create New Synthetic Patient")
     with st.form("create_patient_form"):
         next_num = len(patients) + 1
-        auto_code = f"DEMO-{next_num:03d}"
-        st.text_input("Auto-generated Patient ID", value=auto_code, disabled=True)
         new_name = st.text_input("Synthetic Name", value=f"Synthetic Patient {next_num} (Demo)")
         c1, c2 = st.columns(2)
         new_age = c1.number_input("Age", min_value=0, max_value=120, value=35)
@@ -103,7 +84,7 @@ def render_patient_profile(db) -> None:
         new_tests = st.text_area("Previous Genetic Tests", value="")
         if st.form_submit_button("Create Synthetic Patient"):
             pid = db.create_patient(
-                patient_code=auto_code,
+                patient_code=None,
                 display_name=new_name,
                 age=new_age,
                 sex=new_sex,
@@ -112,14 +93,15 @@ def render_patient_profile(db) -> None:
                 previous_genetic_tests=new_tests,
             )
             st.session_state["active_patient_id"] = pid
-            st.success(f"Created {auto_code}.")
+            st.session_state["new_patient_id"] = pid
+            st.success("Synthetic patient created.")
             st.rerun()
 
 
 def render_family_history(db) -> None:
     st.title("🌳 Family Medical History & Pedigree")
     patient_id = st.session_state.get("active_patient_id")
-    if not patient_id:
+    if not patient_id or not db.get_patient(patient_id):
         patients = db.list_patients()
         if patients:
             patient_id = patients[0]["id"]
@@ -156,7 +138,7 @@ def render_family_history(db) -> None:
 
     records = db.get_family_history(patient_id)
     if records:
-        st.dataframe(pd.DataFrame(records)[["id", "relative_type", "condition_name", "affected_status", "age_at_onset", "carrier_status", "known_genotype"]], use_container_width=True)
+        st.dataframe(pd.DataFrame(records)[["id", "relative_type", "condition_name", "affected_status", "age_at_onset", "carrier_status", "known_genotype"]], width="stretch")
 
         # Interactive Plotly Pedigree-style Network
         fig = go.Figure()
@@ -176,8 +158,63 @@ def render_family_history(db) -> None:
             x=nodes_x, y=nodes_y, mode="markers+text", text=labels, textposition="top center",
             marker=dict(size=22, color=colors), showlegend=False,
         ))
-        fig.update_layout(title="Interactive Family Pedigree Overview (Educational)", xaxis=dict(visible=False), yaxis=dict(visible=False), height=380)
-        st.plotly_chart(fig, use_container_width=True)
+        fig.update_layout(title="Family history overview", xaxis=dict(visible=False), yaxis=dict(visible=False), height=380)
+        st.plotly_chart(fig, width="stretch")
+
+    _render_linked_pedigree(db, patient_id)
+
+
+def _render_linked_pedigree(db, patient_id):
+    st.subheader("Three-generation pedigree")
+    st.caption(
+        "Use synthetic names and explicit parent IDs. The numbered template is editable. "
+        "Use the same condition and variant across relatives."
+    )
+    saved = db.get_pedigree(patient_id)
+    pedigree = saved or {"family": pedigree_template(), "condition": "", "variant": ""}
+    with st.form(f"linked_pedigree_{patient_id}"):
+        condition = st.text_input("Condition tracked in this pedigree", value=pedigree["condition"], max_chars=80)
+        variant = st.text_input("Autosomal variant tracked (optional)", value=pedigree["variant"], max_chars=80)
+        draft = st.data_editor(
+            pd.DataFrame(pedigree["family"]), num_rows="dynamic", hide_index=True, width="stretch",
+            column_config={
+                "Generation": st.column_config.NumberColumn(min_value=1, max_value=3, step=1, format="%d"),
+                "Sex": st.column_config.SelectboxColumn(options=SEXES),
+                "Affected": st.column_config.SelectboxColumn(options=STATUSES),
+                "Genotype": st.column_config.SelectboxColumn(options=GENOTYPES),
+            },
+        )
+        if st.form_submit_button("Save and analyze pedigree", type="primary"):
+            try:
+                family = normalize_pedigree(draft.astype(object).where(pd.notna(draft), None).to_dict("records"))
+                if any(person["Affected"] != "Unknown" for person in family) and not condition.strip():
+                    raise ValueError("Enter the condition before recording affected status.")
+                if any(person["Genotype"] != "Unknown" for person in family) and not variant.strip():
+                    raise ValueError("Enter the shared autosomal variant before recording a genotype.")
+                pedigree = {"family": family, "condition": condition.strip(), "variant": variant.strip()}
+                db.save_pedigree(patient_id, pedigree)
+                st.success("Pedigree saved.")
+            except ValueError as exc:
+                st.error(str(exc))
+                pedigree = saved or {"family": pedigree_template(), "condition": "", "variant": ""}
+            except sqlite3.IntegrityError:
+                st.error("The patient record is no longer available.")
+                return
+
+    if pedigree["condition"]:
+        st.text(f"Condition tracked: {pedigree['condition']}")
+    st.plotly_chart(plot_pedigree(pedigree["family"]), width="stretch")
+    counts, checks = summarize_pedigree(pedigree["family"])
+    for column, status in zip(st.columns(3), STATUSES):
+        column.metric(f"{status} status" if status == "Unknown" else status, counts[status])
+    if pedigree["variant"] and checks:
+        st.subheader("Genotype consistency")
+        st.text(f"Autosomal variant: {pedigree['variant']}")
+        st.caption("Checks compare recorded genotypes for the selected variant when both parents and the child are known.")
+        st.dataframe(pd.DataFrame(checks), hide_index=True, width="stretch")
+    elif pedigree["variant"]:
+        st.caption("A genotype consistency check requires known genotypes for the child and both parents.")
+    st.caption("Use Inheritance Calculator for conditional probabilities under an explicit inheritance model.")
 
 
 def render_inheritance_calculator() -> None:
@@ -225,7 +262,7 @@ def render_inheritance_calculator() -> None:
         marker_color="#61afef",
     ))
     fig.update_layout(title="Offspring Genotype Probabilities (%)", yaxis_title="Probability (%)", height=320)
-    st.plotly_chart(fig, use_container_width=True)
+    st.plotly_chart(fig, width="stretch")
     st.caption(res["limitations"])
 
 
@@ -274,4 +311,4 @@ def render_analysis_history(db) -> None:
     if not rows:
         st.info("No saved analysis history records yet.")
         return
-    st.dataframe(pd.DataFrame(rows), use_container_width=True)
+    st.dataframe(pd.DataFrame(rows), width="stretch")

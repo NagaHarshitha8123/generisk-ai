@@ -3,9 +3,11 @@
 import tempfile
 from pathlib import Path
 from scripts.prepare_dataset import _first_numeric, _normalize_label
+from src.api_client import extract_population_frequency
 from src.database import GeneRiskDatabase
 from src.explainability import (
     explain_individual_prediction,
+    exact_shap,
     get_global_feature_importance,
     plot_feature_importance,
 )
@@ -71,6 +73,29 @@ def test_explainability_outputs():
     assert len(local_exp) > 0
     fig_l = plot_feature_importance(local_exp, "Local", "contribution")
     assert fig_l is not None
+
+
+def test_frequency_and_shap_probability_additivity():
+    assert extract_population_frequency({
+        "gnomad_exome": {"af": {"af": 0.0}},
+        "gnomad_genome": {"af": {"af": 0.4}},
+    }) == 0.0
+    assert extract_population_frequency({
+        "gnomad_exome": {"af": {"af": 2.0}},
+        "gnomad_genome": {"af": {"af": 0.02}},
+    }) == 0.02
+    assert extract_population_frequency({}) is None
+    classifier = VariantMLClassifier()
+    features = extract_features_from_combined({
+        "favor": {"bravo_af": 0.7},
+        "myvariant": {"allele_frequency": 0.02, "cadd_score": 24, "consequence": "non_synonymous"},
+    })
+    assert features["allele_frequency"] == 0.02
+    baseline, contributions = exact_shap(classifier.pipeline, features, classifier.pipeline.shap_background_)
+    probability = classifier.predict_variant(features)["pathogenic_probability"]
+    assert abs(baseline + sum(contributions.values()) - probability) < 0.0001
+    gene_groups = list(map(set, classifier.metrics["split_genes"].values()))
+    assert sum(map(len, gene_groups)) == len(set.union(*gene_groups))
 
 
 def test_ml_prediction_database_persistence():

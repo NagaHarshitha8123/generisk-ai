@@ -74,6 +74,15 @@ def test_offline_data_retrieval_and_seeding():
         assert len(patients) >= 2
 
 
+def test_patient_code_allocation_with_deleted_record(tmp_path):
+    db = GeneRiskDatabase(str(tmp_path / "patients.db"))
+    first = db.create_patient("DEMO-001", "First")
+    db.create_patient("DEMO-002", "Second")
+    db.delete_patient(first)
+    created = db.create_patient(None, "New")
+    assert db.get_patient(created)["patient_code"] == "DEMO-003"
+
+
 def test_zero_and_missing_value_handling():
     # Zero values must NOT be skipped as falsy
     fv_zeros = {

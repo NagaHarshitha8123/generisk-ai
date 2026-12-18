@@ -1,7 +1,7 @@
 {
-  "model_version": "1.0.0",
+  "model_version": "2.0.0",
   "selected_model": "LogisticRegression",
-  "trained_at_utc": "2026-12-06T10:22:55.785297+00:00",
+  "trained_at_utc": "2026-12-17T12:59:49.351586+00:00",
   "random_state": 42,
   "features": [
     "cadd_phred",
@@ -11,19 +11,13 @@
     "allele_frequency",
     "consequence"
   ],
-  "numeric_features": [
-    "cadd_phred",
-    "polyphen2_hdiv",
-    "polyphen2_hvar",
-    "sift_score",
-    "allele_frequency"
-  ],
-  "categorical_features": [
-    "consequence"
-  ],
-  "target_classes": {
-    "0": "Benign / Likely Benign",
-    "1": "Pathogenic / Likely Pathogenic"
+  "frequency_source": "MyVariant.info gnomad_exome.af.af, then gnomad_genome.af.af",
+  "calibration": "Sigmoid calibration on a separate gene-disjoint ClinVar development partition",
+  "validation": "Gene- and identity-disjoint MyVariant/ClinVar benchmark with shared upstream label provenance",
+  "cohort_sha256": {
+    "development": "32c8cc7579faad6542cf634d7717d92d72aff265685ae95576f1b1ffe52689b6",
+    "benchmark": "449b9b1066ea90b26842edc6191bb5ea6b212646595c2a269bc69f718a8654ec"
   },
-  "limitations": "Trained on ClinVar-labelled variants using pre-computed in-silico scores. Model-estimated class probability reflects variant pathogenicity classification, NOT the probability that an individual will develop a disease."
+  "limitations": "Educational ClinVar agreement benchmark. Upstream predictor and label evidence can overlap. Calibrated scores apply to the sampled cohort and do not estimate personal disease risk.",
+  "model_sha256": "294b6c608cd558bb7049db95e4db86e3257a2347d3d2216cf734b8ac610a7ed3"
 }

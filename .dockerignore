@@ -1,0 +1,13 @@
+**
+!app.py
+!ATTRIBUTION.md
+!requirements.txt
+!.streamlit/
+!.streamlit/config.toml
+!src/
+!src/*.py
+!models/
+!models/*.json
+!models/variant_classifier.joblib
+!mock_data/
+!mock_data/*.json

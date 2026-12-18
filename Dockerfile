@@ -1,35 +1,23 @@
-
-# Use Python 3.11 slim image for smaller size
 FROM python:3.11-slim
 
-# Set working directory
+ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 GENERISK_DB_PATH=/var/lib/generisk/generisk.db
 WORKDIR /app
 
-# Install system dependencies
-RUN apt-get update && apt-get install -y \
-    build-essential \
-    curl \
-    && rm -rf /var/lib/apt/lists/*
-
-# Copy requirements first for better caching
 COPY requirements.txt .
+RUN python -m pip install --no-cache-dir --only-binary=:all: pip==26.3.1 setuptools==84.1.0 \
+    && python -m pip install --no-cache-dir --only-binary=:all: -r requirements.txt \
+    && useradd --create-home --uid 1000 appuser \
+    && install -d -o appuser -g appuser /var/lib/generisk
 
-# Install Python dependencies
-RUN pip install --no-cache-dir -r requirements.txt
+COPY app.py ATTRIBUTION.md ./
+COPY .streamlit/config.toml .streamlit/
+COPY src/*.py src/
+COPY models/*.json models/variant_classifier.joblib models/
+COPY mock_data/*.json mock_data/
 
-# Copy application code
-COPY . .
-
-# Expose Streamlit default port
-EXPOSE 8501
-
-# Create non-root user for security
-RUN useradd -m -u 1000 appuser && chown -R appuser:appuser /app
 USER appuser
+EXPOSE 8501
+HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
+    CMD ["python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8501/_stcore/health', timeout=3).close()"]
 
-# Health check
-HEALTHCHECK --interval=30s --timeout=10s --start-period=5s --retries=3 \
-    CMD curl -f http://localhost:8501/_stcore/health || exit 1
-
-# Run Streamlit app
-CMD ["streamlit", "run", "app.py", "--server.port=8501", "--server.address=0.0.0.0"]
+CMD ["python", "-m", "streamlit", "run", "app.py", "--server.port=8501", "--server.address=0.0.0.0"]

@@ -46,6 +46,8 @@ Thumbs.db
 
 # Environment variables
 .env
+.env.*
+!.env.example
 
 # Streamlit
 .streamlit/secrets.toml
@@ -53,6 +55,13 @@ Thumbs.db
 # Data files (except mock data)
 *.csv
 !mock_data/*.csv
+*.db
+*.db-*
+*.sqlite
+*.sqlite3
+*.vcf
+*.vcf.gz
+*.bcf
 
 # Submission files
 *.zip

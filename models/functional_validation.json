@@ -1,0 +1,12 @@
+{
+  "model_version": "2.0.0",
+  "evaluated_at_utc": "2026-12-17T13:05:10.997189+00:00",
+  "assay": "urn:mavedb:00001333-a-1",
+  "gene": "LMNA",
+  "endpoint": "Loss of LMNA protein abundance, measured in ventricular cardiomyocytes",
+  "matched_protein_substitutions": 3683,
+  "matched_snv_pairs": 4095,
+  "spearman_rho": 0.28881309220447965,
+  "note": "Exploratory functional concordance on the subset with mapped single-nucleotide and usable model annotations. Multiple matched single-nucleotide alleles for a substitution are averaged. Protein abundance is one mechanism and does not supply clinical disease labels.",
+  "model_sha256": "294b6c608cd558bb7049db95e4db86e3257a2347d3d2216cf734b8ac610a7ed3"
+}

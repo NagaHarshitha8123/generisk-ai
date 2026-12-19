@@ -7,6 +7,8 @@ from src.mendelian import calculate_mendelian_inheritance
 from src.ml_classifier import VariantMLClassifier, extract_features_from_combined
 from src.offline_data import get_offline_variant, seed_synthetic_patients
 from src.pdf_report import generate_pdf_report
+from src.pdf_report import GeneRiskPDF
+from src.pedigree import pedigree_template
 from src.risk_interpreter import interpret_genetic_evidence
 
 
@@ -43,3 +45,30 @@ def test_pdf_report_generation_full_and_minimal():
         rid = db.create_report(patient["id"], "Test Report", "PDF", "Summary")
         assert rid > 0
         assert len(db.list_reports(patient["id"])) == 1
+
+
+def test_research_report_embeds_pedigree_explanations_and_sources(monkeypatch):
+    original = GeneRiskPDF.__init__
+
+    def uncompressed(report, report_id):
+        original(report, report_id)
+        report.set_compression(False)
+
+    monkeypatch.setattr(GeneRiskPDF, "__init__", uncompressed)
+    pdf = generate_pdf_report(
+        report_title="Synthetic research review",
+        variant_data=get_offline_variant("rs334"),
+        pedigree={"family": pedigree_template(), "condition": "Synthetic trait", "variant": "rs334"},
+        ml_result={"status": "ok", "selected_model": "Fixture model", "model_version": "2.0",
+                   "predicted_label": "Pathogenic class", "pathogenic_probability": 0.72,
+                   "limitations": "Fixture model limitation"},
+        contributions=[{"feature": "cadd_phred", "contribution": 0.10}],
+        uses_shap=True,
+    )
+    for marker in (
+        b"Synthetic research review", b"Three-generation pedigree", b"Grandparent 1",
+        b"Local feature contributions", b"+10.00 pp", b"Fixture model limitation",
+        b"https://www.ncbi.nlm.nih.gov/clinvar/docs/clinsig/",
+    ):
+        assert marker in pdf
+    assert b" l " in pdf

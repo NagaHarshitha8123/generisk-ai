@@ -1,27 +1,11 @@
-# Training Dataset Documentation (`data/training_variants.csv`)
+﻿# GeneRisk AI v2 datasets
 
-## Source & Acquisition
-- **API Source**: MyVariant.info (`https://myvariant.info/v1/query`), aggregating:
-  - **ClinVar** (`clinvar.rcv.clinical_significance`) for binary ground-truth labels
-  - **CADD** (`cadd.phred`, `cadd.consequence`, `cadd.gene.genename`)
-  - **dbNSFP** (`polyphen2.hdiv.score`, `polyphen2.hvar.score`, `sift.score`, `gnomad_exomes.af`)
-  - **dbSNP** (`dbsnp.rsid`)
-- **Acquisition Script**: `scripts/prepare_dataset.py`
-- **Download Date**: `2026-12-06`
-- **Genome Assembly**: `GRCh38`
-- **Usage Conditions**: Publicly accessible academic/research APIs; no authentication required.
+The draft classifiers use public MyVariant.info annotations joined to ClinVar. The CSVs contain human variant annotations and no patient records. Generated dataset CSVs are excluded from Git.
 
-## Dataset Size & Class Distribution
-- **Total Unique Variants**: `1,800`
-- **Class `1` (Pathogenic / Likely pathogenic)**: `863`
-- **Class `0` (Benign / Likely benign)**: `937`
+- `training_variants_v2.csv` contains development data for training, calibration, and internal gene-disjoint testing.
+- `benchmark_variants_v2.csv` contains a separately queried cohort of ten genes. Its variant identifiers and genes are checked for overlap with development.
+- Acquisition uses the MyVariant GRCh37 genomic allele key, ClinVar allele IDs and, where present, dbSNP identifiers. It requires a reviewed assertion, agreement among informative binary labels, and stable allele identifiers.
+- gnomAD overall alternate-allele frequency comes from `gnomad_exome.af.af` or, when unavailable, `gnomad_genome.af.af`. Missing frequencies remain missing until training-only imputation.
+- Computational scores come from CADD and dbNSFP. Strong benchmark agreement can reflect input availability, sampling, and shared evidence between upstream predictors and ClinVar labels.
 
-## Cleaning & Filtering Methodology
-1. Excluded Uncertain Significance (VUS), Conflicting Interpretations, Risk Factor, and Drug Response entries.
-2. Preserved `variant_id`, `gene`, `ref`, `alt`, and `genome_assembly`.
-3. Deduplicated by `variant_id`.
-4. Left missing computational scores as `NaN` (imputed inside the training pipeline only).
-5. Excluded `clinical_significance` and disease names from model input features.
-
-## Methodological Limitation: Predictor–Label Circularity
-Pre-computed in-silico predictors (CADD, PolyPhen2, SIFT) are themselves trained on or calibrated against curated variant databases that overlap with ClinVar. Consequently, model evaluation metrics reflect agreement with ClinVar-annotated computational features rather than independent clinical validation.
+Run `python -m scripts.prepare_dataset` to query both cohorts. See the [validation report](../MODEL_VALIDATION_REPORT.md) for exact counts and results and the [attribution notes](../ATTRIBUTION.md) for provider terms.

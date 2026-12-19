@@ -10,7 +10,7 @@ Open `http://localhost:8501` in your browser.
 
 ## 2. Dashboard Overview (0:30 – 1:15)
 - Show dynamic SQLite metrics (Synthetic Patients, Variant Analyses, Generated Reports).
-- Highlight the **1,800-variant ClinVar dataset** class distribution and **Model Cross-Validation Comparison** (`LogisticRegression` CV ROC-AUC `0.9970`).
+- Highlight the development cohort's class distribution. Use **Model Information** to compare the internal gene holdout with the separately queried ClinVar benchmark and review calibration.
 
 ## 3. Synthetic Patient & Family History (1:15 – 2:15)
 - Navigate to **Patient Profile** and select `DEMO-001` (or create a new synthetic patient).
@@ -22,7 +22,7 @@ Open `http://localhost:8501` in your browser.
 - Open the **ML Analysis** tab to show:
   - Predicted pathogenicity class & model-estimated probability (not personal disease risk).
   - ClinVar agreement/disagreement.
-  - Explainable AI local & global feature contribution charts.
+  - Local and global SHAP charts when the variant has enough usable model inputs.
 
 ## 5. Mendelian Calculator & Evidence Interpretation (3:30 – 4:15)
 - Open **Inheritance Calculator**, load *Cystic Fibrosis (CFTR)* (`Aa x Aa`), and show the Punnett square and conditional probabilities.

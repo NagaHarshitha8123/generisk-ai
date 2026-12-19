@@ -1,172 +1,135 @@
-"""
-Reproducible dataset acquisition and preprocessing pipeline for GeneRisk AI.
+"""Build development and separately queried ClinVar benchmark cohorts."""
+import argparse
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+import re
+import sys
 
-Fetches real ClinVar-annotated human genetic variants from MyVariant.info
-(public API, no authentication required), extracts computational features
-(CADD, PolyPhen2 HDIV/HVAR, SIFT, gnomAD AF, consequence), and saves a
-cleaned binary classification dataset to data/training_variants.csv.
-"""
-
-import os
-from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional
 import pandas as pd
 import requests
 
-MYVARIANT_QUERY_URL = "https://myvariant.info/v1/query"
+if not __package__:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-GENES = [
+from src.api_client import dbnsfp_scores, extract_population_frequency, first_numeric as _first_numeric
+
+QUERY_URL = "https://myvariant.info/v1/query"
+GENES = (
     "BRCA1", "BRCA2", "TP53", "CFTR", "HBB", "APOE", "LDLR", "MTHFR",
     "F5", "HFE", "PAH", "MLH1", "MSH2", "APC", "PTEN", "RB1", "NF1",
     "SCN5A", "MYH7", "GBA", "ATM", "CHEK2", "PALB2", "VHL",
-]
+)
+BENCHMARK_GENES = ("ABCA4", "COL1A1", "COL2A1", "DMD", "FBN1", "KCNQ1", "PKD1", "RYR1", "TSC2", "USH2A")
+FIELDS = ",".join((
+    "dbsnp.rsid", "clinvar.allele_id", "clinvar.gene.symbol",
+    "clinvar.rcv.clinical_significance", "clinvar.rcv.review_status",
+    "cadd.phred", "cadd.consequence", "dbnsfp.polyphen2.hdiv.score",
+    "dbnsfp.polyphen2.hvar.score", "dbnsfp.sift.score",
+    "gnomad_exome.af.af", "gnomad_genome.af.af", "vcf.ref", "vcf.alt",
+))
+SIGNIFICANCES = {"benign": 0, "likely benign": 0, "pathogenic": 1, "likely pathogenic": 1}
+REVIEWED = {
+    "criteria provided, single submitter",
+    "criteria provided, multiple submitters, no conflicts",
+    "reviewed by expert panel",
+    "practice guideline",
+}
+UNINFORMATIVE = {"not provided", "no assertion provided", "not specified"}
 
-FIELDS = ",".join([
-    "dbsnp.rsid",
-    "clinvar.clinical_significance",
-    "clinvar.rcv.clinical_significance",
-    "clinvar.variant_id",
-    "cadd.phred",
-    "cadd.consequence",
-    "cadd.gene.genename",
-    "dbnsfp.polyphen2.hdiv.score",
-    "dbnsfp.polyphen2.hvar.score",
-    "dbnsfp.sift.score",
-    "dbnsfp.gnomad_exomes.af",
-    "vcf",
-])
 
-
-def _first_numeric(val: Any) -> Optional[float]:
-    """Extract a single float from a scalar or list."""
-    if val is None:
+def _normalize_label(raw_sig):
+    values = raw_sig if isinstance(raw_sig, list) else [raw_sig]
+    terms = {
+        term.strip().lower()
+        for value in values if isinstance(value, str)
+        for term in re.split(r"[/;]", value)
+    } - UNINFORMATIVE
+    if not terms or terms - SIGNIFICANCES.keys():
         return None
-    if isinstance(val, list):
-        nums = [float(x) for x in val if x is not None and str(x).replace(".", "", 1).replace("-", "", 1).isdigit()]
-        return nums[0] if nums else None
-    try:
-        return float(val)
-    except (TypeError, ValueError):
+    labels = {SIGNIFICANCES[term] for term in terms}
+    return labels.pop() if len(labels) == 1 else None
+
+
+def fetch_variants_for_gene(gene, sig_query, size=120):
+    response = requests.get(
+        QUERY_URL,
+        params={"q": f"clinvar.gene.symbol:{gene} AND {sig_query}", "fields": FIELDS, "size": size},
+        timeout=30,
+    )
+    response.raise_for_status()
+    return response.json()["hits"]
+
+
+def _row_from_hit(hit, gene):
+    clinvar = hit.get("clinvar") or {}
+    annotated_genes = clinvar.get("gene") or {}
+    if not isinstance(annotated_genes, dict) or annotated_genes.get("symbol") != gene:
+        return None
+    records = clinvar.get("rcv") or []
+    if isinstance(records, dict):
+        records = [records]
+    if not any(record.get("review_status") in REVIEWED for record in records):
+        return None
+    label = _normalize_label([record.get("clinical_significance") for record in records])
+    allele = hit.get("_id")
+    if label is None or not isinstance(allele, str) or not allele.startswith("chr") or not clinvar.get("allele_id"):
         return None
 
-
-def _normalize_label(raw_sig: Any) -> Optional[int]:
-    """Map ClinVar clinical_significance to binary label (1=Pathogenic, 0=Benign).
-
-    Excludes VUS, conflicting interpretations, and mixed/unsupported labels.
-    """
-    if raw_sig is None:
+    cadd = hit.get("cadd") or {}
+    ref = (hit.get("vcf") or {}).get("ref")
+    alt = (hit.get("vcf") or {}).get("alt")
+    if not isinstance(ref, str) or not isinstance(alt, str) or ref == alt:
         return None
-    if isinstance(raw_sig, list):
-        text = " ".join(str(x).lower() for x in raw_sig)
-    else:
-        text = str(raw_sig).lower()
-
-    if any(bad in text for bad in ("uncertain", "conflicting", "vus", "drug", "risk")):
-        return None
-
-    has_path = "pathogenic" in text
-    has_benign = "benign" in text
-    if has_path and not has_benign:
-        return 1
-    if has_benign and not has_path:
-        return 0
-    return None
-
-
-_SESSION = requests.Session()
-
-
-def fetch_variants_for_gene(gene: str, sig_query: str, size: int = 40) -> List[Dict[str, Any]]:
-    params = {
-        "q": f"cadd.gene.genename:{gene} AND {sig_query}",
-        "fields": FIELDS,
-        "size": size,
+    consequence = cadd.get("consequence")
+    if isinstance(consequence, list):
+        consequence = consequence[0] if consequence else None
+    rsid = (hit.get("dbsnp") or {}).get("rsid")
+    return {
+        "variant_id": allele,
+        "clinvar_allele_id": str(clinvar["allele_id"]),
+        "rsid": rsid if isinstance(rsid, str) else None,
+        "gene": gene,
+        "ref": ref,
+        "alt": alt,
+        "genome_assembly": "GRCh37",
+        "cadd_phred": _first_numeric(cadd.get("phred")),
+        **dbnsfp_scores(hit),
+        "allele_frequency": extract_population_frequency(hit),
+        "consequence": str(consequence or "unknown").lower(),
+        "label": label,
     }
-    for attempt in range(2):
-        try:
-            resp = _SESSION.get(MYVARIANT_QUERY_URL, params=params, timeout=20)
-            if resp.status_code == 200:
-                return resp.json().get("hits", [])
-            return []
-        except requests.RequestException:
-            if attempt == 1:
-                return []
-    return []
 
 
-def build_dataset(output_csv: str = "data/training_variants.csv") -> pd.DataFrame:
-    rows: List[Dict[str, Any]] = []
-
-    for gene in GENES:
-        for sig_query in (
-            'clinvar.rcv.clinical_significance:("Pathogenic" OR "Likely pathogenic")',
-            'clinvar.rcv.clinical_significance:("Benign" OR "Likely benign")',
-        ):
-            hits = fetch_variants_for_gene(gene, sig_query, size=40)
-            for hit in hits:
-                clinvar = hit.get("clinvar", {})
-                raw_sig = clinvar.get("clinical_significance")
-                if raw_sig is None:
-                    rcv = clinvar.get("rcv")
-                    if isinstance(rcv, list):
-                        raw_sig = [r.get("clinical_significance") for r in rcv if isinstance(r, dict) and r.get("clinical_significance")]
-                    elif isinstance(rcv, dict):
-                        raw_sig = rcv.get("clinical_significance")
-                label = _normalize_label(raw_sig)
-                if label is None:
-                    continue
-
-                rsid = hit.get("dbsnp", {}).get("rsid")
-                variant_id = rsid or hit.get("_id")
-                if not variant_id:
-                    continue
-
-                cadd = hit.get("cadd", {})
-                dbnsfp = hit.get("dbnsfp", {})
-                vcf = hit.get("vcf", {})
-
-                cadd_phred = _first_numeric(cadd.get("phred"))
-                pp2_hdiv = _first_numeric(dbnsfp.get("polyphen2", {}).get("hdiv", {}).get("score"))
-                pp2_hvar = _first_numeric(dbnsfp.get("polyphen2", {}).get("hvar", {}).get("score"))
-                sift = _first_numeric(dbnsfp.get("sift", {}).get("score"))
-                af = _first_numeric(dbnsfp.get("gnomad_exomes", {}).get("af"))
-
-                consequence = cadd.get("consequence")
-                if isinstance(consequence, list):
-                    consequence = consequence[0] if consequence else "unknown"
-                consequence = str(consequence or "unknown").lower()
-
-                # Require at least one computational score
-                if all(v is None for v in (cadd_phred, pp2_hdiv, pp2_hvar, sift)):
-                    continue
-
-                rows.append({
-                    "variant_id": variant_id,
-                    "gene": gene,
-                    "ref": vcf.get("ref"),
-                    "alt": vcf.get("alt"),
-                    "genome_assembly": "GRCh38",
-                    "cadd_phred": cadd_phred,
-                    "polyphen2_hdiv": pp2_hdiv,
-                    "polyphen2_hvar": pp2_hvar,
-                    "sift_score": sift,
-                    "allele_frequency": af,
-                    "consequence": consequence,
-                    "label": label,
-                })
-
+def build_dataset(output_csv="data/training_variants.csv", genes=GENES, size=120):
+    queries = [
+        (gene, f'clinvar.rcv.clinical_significance:("{term}" OR "Likely {term.lower()}")')
+        for gene in genes for term in ("Pathogenic", "Benign")
+    ]
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        responses = list(pool.map(lambda query: fetch_variants_for_gene(*query, size=size), queries))
+    rows = [
+        row for (gene, _), hits in zip(queries, responses)
+        for hit in hits if (row := _row_from_hit(hit, gene)) is not None
+    ]
     df = pd.DataFrame(rows)
     if df.empty:
-        raise RuntimeError("No variants retrieved from MyVariant.info.")
-
-    df = df.drop_duplicates(subset=["variant_id"]).reset_index(drop=True)
-    os.makedirs(os.path.dirname(os.path.abspath(output_csv)), exist_ok=True)
-    df.to_csv(output_csv, index=False)
-    print(f"[{datetime.now(timezone.utc).isoformat()}] Saved {len(df)} unique variants to {output_csv}")
-    print("Class distribution:\n", df["label"].value_counts().to_dict())
+        raise ValueError("No variants met the cohort inclusion rules.")
+    for key in ("variant_id", "clinvar_allele_id", "rsid"):
+        grouped = df.groupby(key)
+        conflicts = grouped["label"].transform("nunique").gt(1) | grouped["gene"].transform("nunique").gt(1)
+        df = df.loc[~conflicts]
+    df = df.drop_duplicates("variant_id").drop_duplicates("clinvar_allele_id").reset_index(drop=True)
+    output = Path(output_csv)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    df.to_csv(output, index=False)
+    print(f"{output}: {len(df)} variants, {df.gene.nunique()} genes, label counts {df.label.value_counts().to_dict()}, observed AF {df.allele_frequency.notna().sum()}")
     return df
 
 
 if __name__ == "__main__":
-    build_dataset()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--development", default="data/training_variants_v2.csv")
+    parser.add_argument("--benchmark", default="data/benchmark_variants_v2.csv")
+    args = parser.parse_args()
+    build_dataset(args.development)
+    build_dataset(args.benchmark, BENCHMARK_GENES)

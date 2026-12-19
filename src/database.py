@@ -5,8 +5,11 @@ Manages synthetic demonstration patient records, family medical history,
 variant analysis logs, and generated report metadata in data/generisk.db.
 """
 
+import json
 import os
 import sqlite3
+from uuid import uuid4
+from contextlib import contextmanager
 from typing import Any, Dict, List, Optional
 
 DEFAULT_DB_PATH = os.path.join(
@@ -19,17 +22,28 @@ DEFAULT_DB_PATH = os.path.join(
 class GeneRiskDatabase:
     """SQLite persistence layer with parameterized queries and foreign keys."""
 
-    def __init__(self, db_path: str = DEFAULT_DB_PATH):
-        self.db_path = db_path
-        db_dir = os.path.dirname(os.path.abspath(self.db_path))
-        os.makedirs(db_dir, exist_ok=True)
+    def __init__(self, db_path: Optional[str] = None):
+        self.db_path = db_path or os.environ.get("GENERISK_DB_PATH") or DEFAULT_DB_PATH
+        self._memory_uri = None
+        self._anchor = None
+        if self.db_path == ":memory:":
+            self._memory_uri = f"file:generisk-{uuid4().hex}?mode=memory&cache=shared"
+            self._anchor = sqlite3.connect(self._memory_uri, uri=True, check_same_thread=False)
+        else:
+            db_dir = os.path.dirname(os.path.abspath(self.db_path))
+            os.makedirs(db_dir, exist_ok=True)
         self.init_db()
 
-    def _connect(self) -> sqlite3.Connection:
-        conn = sqlite3.connect(self.db_path)
-        conn.row_factory = sqlite3.Row
-        conn.execute("PRAGMA foreign_keys = ON;")
-        return conn
+    @contextmanager
+    def _connect(self):
+        conn = sqlite3.connect(self._memory_uri or self.db_path, uri=self._memory_uri is not None)
+        try:
+            conn.row_factory = sqlite3.Row
+            conn.execute("PRAGMA foreign_keys = ON;")
+            with conn:
+                yield conn
+        finally:
+            conn.close()
 
     def init_db(self) -> None:
         """Create database tables if they do not exist."""
@@ -78,6 +92,12 @@ class GeneRiskDatabase:
                     is_offline_demo INTEGER NOT NULL DEFAULT 0,
                     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                     FOREIGN KEY (patient_id) REFERENCES patients(id) ON DELETE SET NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS family_pedigrees (
+                    patient_id INTEGER PRIMARY KEY,
+                    data_json TEXT NOT NULL,
+                    FOREIGN KEY (patient_id) REFERENCES patients(id) ON DELETE CASCADE
                 );
 
                 CREATE TABLE IF NOT EXISTS reports (
@@ -137,7 +157,7 @@ class GeneRiskDatabase:
     # --- Patients CRUD ---
     def create_patient(
         self,
-        patient_code: str,
+        patient_code: Optional[str],
         display_name: str,
         age: Optional[int] = None,
         sex: Optional[str] = None,
@@ -148,6 +168,17 @@ class GeneRiskDatabase:
         previous_genetic_tests: Optional[str] = None,
     ) -> int:
         with self._connect() as conn:
+            if patient_code is None:
+                conn.execute("BEGIN IMMEDIATE")
+                codes = conn.execute("SELECT patient_code FROM patients").fetchall()
+                highest = max(
+                    (
+                        int(code[5:]) for (code,) in codes
+                        if code.startswith("DEMO-") and code[5:].isascii() and code[5:].isdigit()
+                    ),
+                    default=0,
+                )
+                patient_code = f"DEMO-{highest + 1:03d}"
             cur = conn.execute(
                 """
                 INSERT INTO patients (
@@ -249,6 +280,21 @@ class GeneRiskDatabase:
                 (patient_id,),
             ).fetchall()
             return [dict(r) for r in rows]
+
+    def get_pedigree(self, patient_id: int) -> Optional[dict]:
+        with self._connect() as conn:
+            row = conn.execute("SELECT data_json FROM family_pedigrees WHERE patient_id = ?", (patient_id,)).fetchone()
+            return json.loads(row["data_json"]) if row else None
+
+    def save_pedigree(self, patient_id: int, pedigree: dict) -> None:
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO family_pedigrees (patient_id, data_json) VALUES (?, ?)
+                ON CONFLICT(patient_id) DO UPDATE SET data_json = excluded.data_json
+                """,
+                (patient_id, json.dumps(pedigree)),
+            )
 
     def delete_family_history(self, record_id: int) -> bool:
         with self._connect() as conn:

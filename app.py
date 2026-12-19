@@ -35,6 +35,7 @@ from src.pages_phase4 import (
     render_reports_page,
 )
 from src.pages_variant_workspace import render_variant_workspace
+from src.pages_parent_child import render_parent_child_risk
 from src.workspace_ui import NAVIGATION_KEY, configure_workspace_style, session_demo_enabled
 import pandas as pd
 import json
@@ -90,6 +91,7 @@ nav_page = st.sidebar.radio(
         "Dashboard",
         "Genetic Explorer & ML Analysis",
         "Batch Variant Workspace",
+        "Parent-to-Child Risk",
         "Patient Profile",
         "Family History",
         "Inheritance Calculator",
@@ -118,6 +120,7 @@ st.sidebar.caption(
 page_renderers = {
     "Dashboard": (render_dashboard_v2, (db, ml_classifier, use_real_api)),
     "Batch Variant Workspace": (render_variant_workspace, (ml_classifier, session_demo)),
+    "Parent-to-Child Risk": (render_parent_child_risk, (ml_classifier, session_demo)),
     "Patient Profile": (render_patient_profile, (db,)),
     "Family History": (render_family_history, (db,)),
     "Inheritance Calculator": (render_inheritance_calculator, ()),
@@ -652,7 +655,7 @@ if result and result["live"] == use_real_api:
 
                 **Population Allele Frequency**
 
-                Rarity classification (ACMG guidelines):
+                ACMG-inspired evidence summary (not a clinical ACMG/AMP classification):
                 - Common (≥5%): Normal polymorphism
                 - Low Frequency (0.5-5%): May be clinically relevant
                 - Rare (0.05-0.5%): Potentially pathogenic

@@ -1,0 +1,14 @@
+{
+  "CFTR": {"mode": "AR", "condition": "Cystic fibrosis"},
+  "HBB": {"mode": "AR", "condition": "Sickle cell disease / Beta-thalassemia"},
+  "HEXA": {"mode": "AR", "condition": "Tay-Sachs disease"},
+  "SMN1": {"mode": "AR", "condition": "Spinal muscular atrophy"},
+  "PAH": {"mode": "AR", "condition": "Phenylketonuria"},
+  "GJB2": {"mode": "AR", "condition": "Autosomal recessive nonsyndromic hearing loss"},
+  "BRCA1": {"mode": "AD", "condition": "Hereditary breast and ovarian cancer susceptibility"},
+  "HTT": {"mode": "AD", "condition": "Huntington's disease"},
+  "MYBPC3": {"mode": "AD", "condition": "Hypertrophic cardiomyopathy"},
+  "LMNA": {"mode": "AD", "condition": "LMNA-related dilated cardiomyopathy / laminopathy"},
+  "DMD": {"mode": "XLR", "condition": "Duchenne / Becker muscular dystrophy"},
+  "F8": {"mode": "XLR", "condition": "Hemophilia A"}
+}

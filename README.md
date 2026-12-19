@@ -1,4 +1,4 @@
-﻿# GeneRisk AI
+# GeneRisk AI
 
 GeneRisk AI is an educational Streamlit app for exploring human genetic variants, explaining machine learning predictions, and modeling Mendelian inheritance with synthetic patient records.
 
@@ -7,6 +7,10 @@ Use synthetic records only. The outputs are for educational research and demonst
 ![GeneRisk AI research dashboard on desktop](screenshots/dashboard.png)
 
 [Chromosome map](screenshots/chromosome-map.png) · [Three-generation pedigree](screenshots/family-pedigree.png) · [PDF report workspace](screenshots/reports.png)
+
+## Acknowledgments
+
+GeneRisk AI is built on Genetic Data Explorer (https://github.com/dingonewen/genetic_data_explorer) by dingonewen, used under the MIT License. The single-variant search, the 3-API client (FAVOR, MyVariant.info, Ensembl) and the basic pathogenicity, frequency and consensus charts come from that project. The ML classifier, SHAP explainability, batch VCF workspace, Mendelian calculator, pedigree, patient database, PDF reports, parent-to-child risk analysis and privacy features were added by Naga Harshitha. See LICENSE.
 
 ## Features
 
@@ -82,3 +86,14 @@ To preview the isolated demo configuration locally, set `GENERISK_SESSION_DEMO=t
 - [Model card](docs/MODEL_CARD.md) and [measured validation results](MODEL_VALIDATION_REPORT.md)
 - [Deployment instructions and licensing conditions](docs/DEPLOYMENT.md)
 - [Final implementation verification](FINAL_TEST_REPORT.md)
+
+
+## Parent-to-Child Risk Analysis
+
+GeneRisk AI includes a **Parent-to-Child Risk** page (`src/pages_parent_child.py` + `src/parental_analysis.py`) that compares two synthetic parental VCFs (with first-sample `GT` parsing) against a curated 12-gene inheritance table (`data/gene_inheritance.json`), computes Mendelian offspring probabilities (including sex-specific X-linked breakdowns and autosomal recessive compound heterozygosity alerts), auto-fills parental genotypes in the pedigree, and exports a **Child Risk** section in PDF reports.
+
+### Demo Steps
+1. Open **Parent-to-Child Risk** from the sidebar.
+2. Select a bundled synthetic couple (e.g., `HBB rs334 (Carrier x Carrier, AR)`) and click **Load demo couple** (or upload two synthetic VCFs after checking the in-memory consent box).
+3. Review the Punnett square, conditional probability bar chart, 2-sentence summary, and separate ML pathogenicity score.
+4. Click **Delete session data** at any time to clear uploaded/demo data from `st.session_state`.

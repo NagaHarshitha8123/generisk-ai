@@ -222,3 +222,30 @@ def create_variant_impact_chart(fv: Dict) -> Optional[go.Figure]:
         height=245, margin={"l": 6, "r": 10, "t": 50, "b": 30},
     )
     return fig
+
+
+def create_mendelian_probability_chart(probs: Dict[str, float], title: str = "Conditional Offspring Probabilities") -> go.Figure:
+    """Create a bar chart for conditional Mendelian offspring probabilities (%)."""
+    labels = ["Affected", "Carrier", "Unaffected"]
+    values = [
+        float(probs.get("affected_conditional", 0.0)) * 100.0,
+        float(probs.get("carrier_conditional", 0.0)) * 100.0,
+        float(probs.get("unaffected_conditional", 0.0)) * 100.0,
+    ]
+    fig = go.Figure(
+        go.Bar(
+            x=labels,
+            y=values,
+            marker_color=["#e06c75", "#e5c07b", "#98c379"],
+            text=[f"{v:.1f}%" for v in values],
+            textposition="outside",
+        )
+    )
+    fig.update_layout(
+        title=title,
+        yaxis=dict(title="Probability (%)", range=[0, 115]),
+        plot_bgcolor="rgba(250,250,250,0.5)",
+        paper_bgcolor="rgba(0,0,0,0)",
+        height=320,
+    )
+    return fig

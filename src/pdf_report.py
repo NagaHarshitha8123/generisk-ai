@@ -183,6 +183,7 @@ def generate_pdf_report(
     variant_data=None,
     ml_result=None,
     mendelian_result=None,
+    parent_child_result=None,
     risk_summary=None,
     report_id=None,
     *,
@@ -295,6 +296,21 @@ def generate_pdf_report(
         pdf.body("No conditional inheritance calculation was available.")
     if risk_summary and risk_summary.get("status") == "ok":
         pdf.field("Interpretation scope", risk_summary.get("individual_disease_risk"))
+
+    if parent_child_result:
+        pdf.section("Child Risk")
+        for v in parent_child_result.get("variants", []):
+            probs = v.get("child_probabilities") or {}
+            pdf.field(
+                f"{v.get('gene')} ({v.get('mode')})",
+                f"{v.get('chrom')}:{v.get('pos')} {v.get('ref')}>{v.get('alt')} | "
+                f"Affected: {_percent(probs.get('affected_conditional'))}, "
+                f"Carrier: {_percent(probs.get('carrier_conditional'))}, "
+                f"Unaffected: {_percent(probs.get('unaffected_conditional'))}",
+            )
+        for alert in parent_child_result.get("compound_heterozygosity", []):
+            pdf.field(f"Compound het ({alert.get('gene')})", alert.get("note"))
+        pdf.body("Educational only: conditional Mendelian probabilities assume complete penetrance and do not measure personal clinical risk.", small=True)
 
     pdf.section("Sources and educational scope")
     if favor:

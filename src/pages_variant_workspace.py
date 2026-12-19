@@ -103,6 +103,7 @@ def render_variant_workspace(classifier, session_demo=False):
         elif mode == "Synthetic VCF":
             assembly = st.selectbox("VCF reference assembly", ["GRCh38", "GRCh37"])
             upload = st.file_uploader("Uncompressed synthetic VCF", type=["vcf"])
+            st.caption("Application limit: 256 KiB per file, up to 20 variants. Streamlit's 200MB label is a framework default.")
             confirmed = st.checkbox("This file contains synthetic records")
         else:
             identifiers = st.text_area("Public rsIDs", placeholder="rs334, rs429358", max_chars=1024)

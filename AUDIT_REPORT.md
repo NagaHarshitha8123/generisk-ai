@@ -1,4 +1,4 @@
-﻿# GeneRisk AI audit report
+# GeneRisk AI audit report
 
 Audit date **17 December 2026** · Branch **feature/generisk-v2** · Scope **application, data and ML flows, training scripts, tests, dependencies, Docker, CI, and third-party attribution**
 
@@ -24,7 +24,6 @@ Audit date **17 December 2026** · Branch **feature/generisk-v2** · Scope **app
 
 ## Open items for release
 
-- Confirm the upstream copyright and license notice and the redistribution terms for the bundled model and sample data. [Original repository](https://github.com/dingonewen/genetic_data_explorer/), [MyVariant.info data sources](https://docs.myvariant.info/en/latest/doc/data_source.html), [dbNSFP terms](https://www.dbnsfp.org/license/)
-- Docker is unavailable on the audit workstation. A container build and health check are configured in GitHub Actions and await the first workflow run.
+- Upstream is MIT-licensed; attribution preserved. Third-party data (ClinVar, gnomAD, etc.) remains subject to its own terms. [Original repository](https://github.com/dingonewen/genetic_data_explorer/), [MyVariant.info data sources](https://docs.myvariant.info/en/latest/doc/data_source.html), [dbNSFP terms](https://www.dbnsfp.org/license/)
 - This is a trusted, synthetic-data workspace. SQLite is shared by sessions, and joblib deserializes the local model artifact. Keep access limited to trusted users and use model artifacts from a trusted checkout or your own training run.
 - Removed three redundant diagnostics that printed provider failures and still passed. Automated tests assert mocked provider behavior. Live API availability was outside the final automated run.

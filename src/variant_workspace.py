@@ -28,6 +28,7 @@ class VariantAllele:
     ref: str
     alt: str
     rsid_hint: str = ""
+    genotype: str = "unknown"
 
     @property
     def key(self):
@@ -36,6 +37,23 @@ class VariantAllele:
     @property
     def is_snv(self):
         return len(self.ref) == len(self.alt) == 1
+
+
+_VALID_GT = re.compile(r"[01][/|][01]")
+
+
+def _extract_gt(columns):
+    if len(columns) < 10:
+        return "unknown"
+    fmt_fields = columns[8].split(":")
+    if "GT" not in fmt_fields:
+        return "unknown"
+    gt_idx = fmt_fields.index("GT")
+    sample_fields = columns[9].split(":")
+    if gt_idx >= len(sample_fields):
+        return "unknown"
+    gt_val = sample_fields[gt_idx].strip()
+    return gt_val if _VALID_GT.fullmatch(gt_val) else "unknown"
 
 
 def _declared_builds(line):
@@ -105,12 +123,13 @@ def parse_synthetic_vcf(payload: bytes, assembly: str):
             issues.append((number, "The REF interval falls outside the selected chromosome."))
             continue
         hints = [identifier.lower() for identifier in rsid.split(";") if RSID.fullmatch(identifier)]
+        genotype = _extract_gt(columns)
         for alt in alternate.upper().split(","):
             if not BASES.fullmatch(alt) or alt == ref:
                 issues.append((number, "Skipped symbolic, ambiguous, or unchanged ALT."))
                 continue
             key = (chrom, position, ref, alt)
-            alleles.setdefault(key, VariantAllele(assembly, *key, hints[0] if len(hints) == 1 else ""))
+            alleles.setdefault(key, VariantAllele(assembly, *key, hints[0] if len(hints) == 1 else "", genotype))
             if len(alleles) > MAX_ALLELES:
                 raise ValueError(f"Each batch supports up to {MAX_ALLELES} distinct alleles.")
     if header is None:

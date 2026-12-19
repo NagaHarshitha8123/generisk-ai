@@ -66,3 +66,5 @@ Thumbs.db
 # Submission files
 *.zip
 git_history.txt
+
+.pytest_tmp/

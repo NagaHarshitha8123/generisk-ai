@@ -4,6 +4,8 @@ GeneRisk AI is an educational Streamlit app for exploring human genetic variants
 
 Use synthetic records only. The outputs are for educational research and demonstration.
 
+**Educational use only:** not a diagnosis, not a clinical ACMG/AMP classification.
+
 ![GeneRisk AI research dashboard on desktop](screenshots/dashboard.png)
 
 [Chromosome map](screenshots/chromosome-map.png) · [Three-generation pedigree](screenshots/family-pedigree.png) · [PDF report workspace](screenshots/reports.png)
@@ -19,6 +21,7 @@ GeneRisk AI is built on Genetic Data Explorer (https://github.com/dingonewen/gen
 | Dashboard | View workspace activity, recent analyses, training dataset composition, and model benchmarks. |
 | Genetic Explorer & ML Analysis | Search by variant rsID or gene symbol, try built-in examples, review source-specific annotations and interactive charts, and export results as CSV or JSON. The ML tab shows a predicted variant class, model probability, and feature contributions when analysis is available. |
 | Batch Variant Workspace | Upload a synthetic VCF or enter public rsIDs, compare variants side by side, inspect reported evidence, and explore positions on an interactive chromosome map. Model predictions have their own tab. |
+| Parent-to-Child Risk | Upload two synthetic parent VCFs or load a bundled couple to see Mendelian child probabilities, Punnett squares, X-linked sex-specific results, compound-heterozygosity alerts, and a separate ML pathogenicity score. Includes consent and delete-session controls. |
 | Patient Profile | Create, view, update, delete, and select synthetic patient records. |
 | Family History | Record relatives and save an interactive three-generation pedigree with explicit parent links. Check compatibility of known genotypes for one synthetic autosomal variant. |
 | Inheritance Calculator | Explore autosomal dominant, autosomal recessive, X-linked dominant, and X-linked recessive inheritance with Punnett squares and conditional offspring probabilities. |
@@ -27,6 +30,16 @@ GeneRisk AI is built on Genetic Data Explorer (https://github.com/dingonewen/gen
 | Analysis History | Review saved interpretations and related analysis details. |
 | Model Information | Review the selected model, training and test split, benchmark results, confusion matrix, and global feature importance. |
 | About & Help | Find project background, data sources, attribution, and usage guidance. |
+
+## Parent-to-Child Risk Analysis
+
+GeneRisk AI includes a **Parent-to-Child Risk** page (`src/pages_parent_child.py` + `src/parental_analysis.py`) that compares two synthetic parental VCFs (with first-sample `GT` parsing) against a curated 12-gene inheritance table (`data/gene_inheritance.json`), computes Mendelian offspring probabilities (including sex-specific X-linked breakdowns and autosomal recessive compound heterozygosity alerts), auto-fills parental genotypes in the pedigree, and exports a **Child Risk** section in PDF reports.
+
+### Demo Steps
+1. Open **Parent-to-Child Risk** from the sidebar.
+2. Select a bundled synthetic couple (e.g., `HBB rs334 (Carrier x Carrier, AR)`) and click **Load demo couple** (or upload two synthetic VCFs after checking the in-memory consent box).
+3. Review the Punnett square, conditional probability bar chart, 2-sentence summary, and separate ML pathogenicity score.
+4. Click **Delete session data** at any time to clear uploaded/demo data from `st.session_state`.
 
 ## Run locally
 
@@ -86,14 +99,3 @@ To preview the isolated demo configuration locally, set `GENERISK_SESSION_DEMO=t
 - [Model card](docs/MODEL_CARD.md) and [measured validation results](MODEL_VALIDATION_REPORT.md)
 - [Deployment instructions and licensing conditions](docs/DEPLOYMENT.md)
 - [Final implementation verification](FINAL_TEST_REPORT.md)
-
-
-## Parent-to-Child Risk Analysis
-
-GeneRisk AI includes a **Parent-to-Child Risk** page (`src/pages_parent_child.py` + `src/parental_analysis.py`) that compares two synthetic parental VCFs (with first-sample `GT` parsing) against a curated 12-gene inheritance table (`data/gene_inheritance.json`), computes Mendelian offspring probabilities (including sex-specific X-linked breakdowns and autosomal recessive compound heterozygosity alerts), auto-fills parental genotypes in the pedigree, and exports a **Child Risk** section in PDF reports.
-
-### Demo Steps
-1. Open **Parent-to-Child Risk** from the sidebar.
-2. Select a bundled synthetic couple (e.g., `HBB rs334 (Carrier x Carrier, AR)`) and click **Load demo couple** (or upload two synthetic VCFs after checking the in-memory consent box).
-3. Review the Punnett square, conditional probability bar chart, 2-sentence summary, and separate ML pathogenicity score.
-4. Click **Delete session data** at any time to clear uploaded/demo data from `st.session_state`.

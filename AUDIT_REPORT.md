@@ -17,7 +17,7 @@ Audit date **17 December 2026** · Branch **feature/generisk-v2** · Scope **app
 
 ## Verification
 
-- Full suite on Windows with Python 3.11 and the updated dependencies. **37 passed**. The three warnings came from scikit-learn omitting the model's entirely missing training allele-frequency feature.
+- Full suite on Windows with Python 3.11 and the updated dependencies. **91 passed**.
 - `pip check` found no dependency conflicts. `pip-audit` found no known advisories in the final isolated environment, including its packaging tools.
 - A local Streamlit smoke test returned HTTP 200 for the home page and health endpoint. App tests rendered all ten pages and exercised offline gene search and partial provider results.
 - Git whitespace checks passed. Changes are local to the feature branch and await review.

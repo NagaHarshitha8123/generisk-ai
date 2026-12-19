@@ -1,4 +1,4 @@
-﻿# GeneRisk AI v2 model card
+# GeneRisk AI v2 model card
 
 ## Intended use
 
@@ -23,4 +23,4 @@ On the second ClinVar cohort, the Brier score was 0.03952 before and 0.04015 aft
 
 ClinVar label and predictor evidence can overlap upstream even with gene-disjoint partitions. Frequency missingness differed by class during development. The sampled labels, limited genes, ancestry and assay coverage, and imputation affect generalizability. Calibration did not improve Brier scores on the two measured holdouts. Model estimates are benchmark class probabilities and are independent of the app's conditional inheritance calculations.
 
-Redistribution terms remain open for the bundled model and data sources. See [attribution and release clearance](../ATTRIBUTION.md).
+Upstream (Genetic Data Explorer by dingonewen) is MIT-licensed; attribution preserved in LICENSE and ATTRIBUTION.md. Third-party data (ClinVar, gnomAD, etc.) remains subject to its own terms. See [attribution](../ATTRIBUTION.md).

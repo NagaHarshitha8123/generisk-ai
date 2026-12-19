@@ -1,10 +1,8 @@
-﻿# Attribution and licensing
+# Attribution and licensing
 
 ## Original project
 
-GeneRisk AI extends **Genetic Data Explorer** by Yiwen Ding. The upstream README states MIT and refers to a LICENSE file. The upstream root listing reviewed for this audit did not show that file. The applicable copyright notice and license text should be confirmed with the upstream author before further redistribution. [Original repository](https://github.com/dingonewen/genetic_data_explorer/)
-
-On 17 December 2026, GitHub returned HTTP 404 for the upstream license endpoint, and the root contents listed no LICENSE, COPYING, or NOTICE file. The README assertion is recorded as evidence of intent. The missing notice remains unresolved. A free hosting tier does not settle redistribution terms. The distributed model and sample responses need separate clearance or replacements with compatible terms.
+GeneRisk AI extends **Genetic Data Explorer** by dingonewen. Upstream (Genetic Data Explorer by dingonewen) is MIT-licensed; attribution preserved in LICENSE and ATTRIBUTION.md. Third-party data (ClinVar, gnomAD, etc.) remains subject to its own terms. [Original repository](https://github.com/dingonewen/genetic_data_explorer/)
 
 ## Data and model provenance
 

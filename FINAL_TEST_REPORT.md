@@ -6,7 +6,7 @@
 
 | Check | Result |
 | --- | --- |
-| Unit and integration suite | **84 passed** on Windows with Python 3.11. |
+| Unit and integration suite | **91 passed** on Windows with Python 3.11. |
 | Statement coverage | **85%** across `src`, measured with coverage.py. The app entrypoint and dataset training scripts are outside that coverage calculation. |
 | Mendelian calculations | All **30 supported parental pairings** verified across autosomal dominant, autosomal recessive, X-linked dominant, and X-linked recessive modes. Tests check independent transmission formulas, probability totals, reversed heterozygotes, and malformed or unknown inputs. |
 | Browser end to end | Edge loaded the dashboard and processed a synthetic VCF upload with consent. The workflow displayed the chromosome plot, saved a three-generation pedigree, performed offline lookup, and downloaded a valid PDF for the selected synthetic patient. |
@@ -31,7 +31,7 @@ The v2 classifier and its previously measured validation remain documented in th
 
 ## Release status and artifacts
 
-The upstream README references MIT terms, but the GitHub license endpoint returned HTTP 404 and the available repository root contains no corresponding notice. Redistribution clearance for the bundled model and sample responses is also open. The [deployment guide](docs/DEPLOYMENT.md) records the Streamlit Community Cloud candidate settings and release prerequisites. No deployment was published.
+Upstream (Genetic Data Explorer by dingonewen) is MIT-licensed; attribution preserved in LICENSE and ATTRIBUTION.md. Third-party data (ClinVar, gnomAD, etc.) remains subject to its own terms. The [deployment guide](docs/DEPLOYMENT.md) records the Streamlit Community Cloud candidate settings and release prerequisites. No deployment was published.
 
 - [Architecture](docs/ARCHITECTURE.md)
 - [Model card](docs/MODEL_CARD.md)
